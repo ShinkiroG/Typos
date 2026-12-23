@@ -139,10 +139,10 @@ export function RenderStudio({ active, dir, title, format, shortsFormat, montage
     const video = used((c, m) => kind.get(c.track) === 'video' && m.kind !== 'audio' && m.bin !== 'motion')
     const narr = used((c, m) => m.hasAudio && !c.audioOff && roleOf(m.bin) === 'narration')
     const narrDur = narr.reduce((s, c) => s + c.out - c.in, 0)
-    const music = used((c, m) => m.hasAudio && !c.audioOff && kind.get(c.track) === 'audio' && m.kind === 'audio' && roleOf(m.bin) !== 'narration' && roleOf(m.bin) !== 'sfx')
+    const music = used((c, m) => m.hasAudio && !c.audioOff && kind.get(c.track) === 'audio' && (roleOf(m.bin) === 'music' || (m.kind === 'audio' && roleOf(m.bin) !== 'narration' && roleOf(m.bin) !== 'sfx')))
     const sfx = used((c, m) => m.hasAudio && !c.audioOff && roleOf(m.bin) === 'sfx')
     // o som dos vídeos (o áudio vinculado, na metade de baixo)
-    const vsound = used((c, m) => m.hasAudio && !c.audioOff && kind.get(c.track) === 'audio' && m.kind === 'video' && roleOf(m.bin) !== 'narration' && roleOf(m.bin) !== 'sfx')
+    const vsound = used((c, m) => m.hasAudio && !c.audioOff && kind.get(c.track) === 'audio' && m.kind === 'video' && roleOf(m.bin) !== 'narration' && roleOf(m.bin) !== 'sfx' && roleOf(m.bin) !== 'music')
     return [
       { id: 'video', label: 'Vídeos e imagens', icon: <Film size={18} />, count: video.length, detail: `${video.length} cortes · ${uniq(video).length} arquivos`, paths: uniq(video), required: false },
       { id: 'motion', label: 'Clipes de motion', icon: <Boxes size={18} />, count: motion.length, detail: plan.pendingBlocks ? `${motion.length} aprovados · ${plan.pendingBlocks} blocos sem aprovar` : `${motion.length} aprovados`, paths: uniq(motion), required: false },

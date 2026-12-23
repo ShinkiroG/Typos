@@ -24,7 +24,7 @@ function narrationClips(m: MontageData): MontageClip[] {
   const live = m.clips.filter((c) => !muted.has(c.track) && !c.audioOff && media.get(c.media)?.hasAudio)
   const narr = live.filter((c) => audio.has(c.track) && (c.block !== undefined || roleOf(media.get(c.media)?.bin ?? '') === 'narration'))
   // sem pasta de narração (ex.: talking head direto na faixa de vídeo): qualquer corte com voz
-  return (narr.length ? narr : live.filter((c) => roleOf(media.get(c.media)?.bin ?? '') !== 'sfx')).sort((a, b) => a.start - b.start)
+  return (narr.length ? narr : live.filter((c) => !['sfx', 'music'].includes(roleOf(media.get(c.media)?.bin ?? '') ?? ''))).sort((a, b) => a.start - b.start)
 }
 
 /** o que é falado no vídeo, palavra por palavra, no tempo da timeline */

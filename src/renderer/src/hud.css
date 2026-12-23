@@ -701,6 +701,9 @@ body {
 .mt-bin.r-sfx {
   --cc-d: #22d3ee;
 }
+.mt-bin.r-music {
+  --cc-d: #f5c542;
+}
 .mt-bin.r-custom {
   --cc-d: #a26bff;
 }
