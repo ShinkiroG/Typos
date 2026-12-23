@@ -752,8 +752,8 @@ export const clipEnd = (c: Clip) => c.start + c.duration
 export const uid = () => Math.random().toString(36).slice(2, 10)
 
 // ---------- Montagem ----------
-/** narração = vai pro corte automático; bruto = material do vídeo; custom = pasta criada pelo usuário */
-export type BinRole = 'narration' | 'raw' | 'sfx' | 'custom'
+/** narração = vai pro corte automático; bruto = material do vídeo; sfx/music = sons; custom = pasta criada pelo usuário */
+export type BinRole = 'narration' | 'raw' | 'sfx' | 'music' | 'custom'
 export interface MontageBin {
   id: string
   name: string
@@ -975,7 +975,7 @@ export interface InstructionBlock {
   toNext?: boolean
   /** estilo (formato) só deste bloco; vazio = o estilo do vídeo */
   formatId?: string
-  /** o Claude pode usar o Material bruto do projeto (imagens, vídeos e sons, mais os sons da pasta SFX) */
+  /** o Claude pode usar o Material bruto do projeto (imagens, vídeos e sons, mais os sons das pastas SFX e Música) */
   useRaw?: boolean
   /** revisão pelos quadros: depois de gravar a prévia, o Claude olha quadros dela e conserta o que saiu errado (demora mais) */
   review?: boolean
@@ -1022,7 +1022,8 @@ export function defaultMontage(): MontageData {
     bins: [
       { id: 'narration', name: 'Narração / Talking head', role: 'narration' },
       { id: 'raw', name: 'Material bruto', role: 'raw' },
-      { id: 'sfx', name: 'SFX', role: 'sfx' }
+      { id: 'sfx', name: 'SFX', role: 'sfx' },
+      { id: 'music', name: 'Música', role: 'music' }
     ],
     media: [],
     tracks: [
