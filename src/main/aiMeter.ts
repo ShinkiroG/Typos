@@ -15,6 +15,7 @@ import { serial, writeAtomic } from './fsx'
 
 // US$ por milhão de tokens [entrada, saída]; o primeiro prefixo que bater vale
 const ANTHROPIC: [string, number, number][] = [
+  ['claude-opus-5-6', 4, 20],
   ['claude-opus-5-5', 4, 20],
   ['claude-opus-5', 5, 25],
   ['claude-opus-4', 5, 25],

@@ -32,6 +32,8 @@ import { SfxFinder, type SfxLib } from '../components/SfxFinder'
 import { YoutubeDownload } from '../components/YoutubeDownload'
 import { askText } from '../components/AskDialog'
 import { FX_DEFAULTS, fxActive, fxPrompt, normFx, withFx, type GlobalFx } from '../../../shared/fx'
+import { CLAUDE_MOTION_MODELS, claudeModelLabel, TRAIN_DEFAULT_MODEL } from '../../../shared/claudeModels'
+import { defaultMotionModelText } from '../montage/BlockPanel'
 
 const CAMERA = [
   'estática',
@@ -56,6 +58,44 @@ const FX_SLIDERS: { key: keyof GlobalFx; label: string; hint: string; sub?: bool
   { key: 'shakeRotate', label: 'rotação', hint: 'Quanto do shake vira giro (até ~2°)', sub: true },
   { key: 'grain', label: 'Grão', hint: 'Grão de filme por cima de tudo (0 = desligado)' }
 ]
+
+type AiStatus = Awaited<ReturnType<typeof api.aiStatus>>
+
+/**
+ * Qual Claude treina o estilo. Sem escolha = Opus 5.6; "Padrão" = o de Configurações → IA.
+ * Só vale pro Claude Code e pra API da Anthropic (o Codex e a OpenAI usam o modelo deles).
+ */
+function TrainModelPick({ value, onChange, disabled }: { value?: string; onChange: (v: string) => void; disabled?: boolean }) {
+  const [st, setSt] = useState<AiStatus | null>(null)
+  useEffect(() => {
+    api.aiStatus().then(setSt).catch(() => null)
+  }, [])
+  if (!st) return null
+  const claude = st.routes.text === 'claude-code' || st.routes.text === 'anthropic'
+  const v = value ?? TRAIN_DEFAULT_MODEL
+  const known = v === '' || CLAUDE_MOTION_MODELS.some((x) => x.id === v)
+  return (
+    <label
+      className="st-train-model"
+      title={
+        claude
+          ? 'Qual Claude estuda as referências e treina este estilo. Treinar de novo com outro modelo gera um guia e uma demo novos.'
+          : 'A escolha de modelo só vale quando o texto é feito pelo Claude (Claude Code ou API da Anthropic). Troque em Configurações → IA.'
+      }
+    >
+      <span>Treinar com</span>
+      <select value={v} disabled={disabled || !claude} onChange={(e) => onChange(e.target.value)}>
+        {CLAUDE_MOTION_MODELS.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.label} · {x.hint}
+          </option>
+        ))}
+        <option value="">Padrão ({defaultMotionModelText(st)})</option>
+        {!known && <option value={v}>{v}</option>}
+      </select>
+    </label>
+  )
+}
 
 /** amostra pra ver os efeitos antes de ter uma demo treinada */
 function fxSample(w: number, h: number, bg: string, accent: string, text: string) {
@@ -387,6 +427,8 @@ export function StyleStudio({ active, formats, activeId, onChange, onSelect }: P
     return out.slice(0, MAX_IMAGES)
   }
 
+  /** o modelo do treino deste estilo: sem escolha = Opus 5.6; "" = o de Configurações → IA */
+  const trainModel = m.trainModel ?? TRAIN_DEFAULT_MODEL
   const canTrain = m.refs.length > 0 || !!f.rules?.trim() || !!m.colors?.length || folders.length > 0
   /** as pastas do estilo pro pedido: a lista (com a análise dos sons) e as primeiras imagens */
   const studyInput = async (room: number) => {
@@ -408,7 +450,8 @@ export function StyleStudio({ active, formats, activeId, onChange, onSelect }: P
       const images = [...refImages, ...(study?.images ?? [])]
       setBusy('O Claude está estudando as referências…')
       setSent(images.length)
-      const r = await api.motionTrain({ prompt: buildPrompt(f, m, images.map((i) => i.desc), sample, fonts, study?.section), images: images.map((i) => i.path) })
+      const model = trainModel || undefined
+      const r = await api.motionTrain({ prompt: buildPrompt(f, m, images.map((i) => i.desc), sample, fonts, study?.section), images: images.map((i) => i.path), model })
       if ('error' in r) throw new Error(r.error)
       const { guide, demo } = parseAnswer(r.text)
       if (!guide && !demo) throw new Error('A IA respondeu fora do formato. Tente de novo.')
@@ -417,7 +460,7 @@ export function StyleStudio({ active, formats, activeId, onChange, onSelect }: P
         ...fRef.current,
         motion: {
           ...(fRef.current.motion ?? m),
-          learned: { at: new Date().toISOString(), provider: r.provider, guide: guide || r.text, demoHtml: demo },
+          learned: { at: new Date().toISOString(), provider: r.provider, model: r.provider === 'claude-code' || r.provider === 'anthropic' ? model : undefined, guide: guide || r.text, demoHtml: demo },
           ...(assetsGuide ? { assetsGuide: assetsGuideOf(assetsGuide, r.provider) } : {})
         }
       }
@@ -441,7 +484,7 @@ export function StyleStudio({ active, formats, activeId, onChange, onSelect }: P
     try {
       const study = await studyInput(MAX_STUDY_IMAGES)
       setBusy(STUDY_BUSY)
-      const r = await api.motionTrain({ prompt: assetsOnlyPrompt(f, study.section, study.images.map((x) => x.desc)), images: study.images.map((x) => x.path) })
+      const r = await api.motionTrain({ prompt: assetsOnlyPrompt(f, study.section, study.images.map((x) => x.desc)), images: study.images.map((x) => x.path), model: trainModel || undefined })
       if ('error' in r) throw new Error(r.error)
       const guide = parseAssets(r.text)
       if (!guide) throw new Error('A IA respondeu fora do formato. Tente de novo.')
@@ -988,6 +1031,7 @@ export function StyleStudio({ active, formats, activeId, onChange, onSelect }: P
             </small>
           </span>
         </button>
+        <TrainModelPick value={m.trainModel} disabled={!!busy} onChange={(v) => patchM({ trainModel: v })} />
         {error && <div className="st-error">{error}</div>}
 
         <div className="st-preview-head">
@@ -1049,6 +1093,7 @@ export function StyleStudio({ active, formats, activeId, onChange, onSelect }: P
             <div className="st-guide-head">
               <span>
                 Guia aprendido · {new Date(f.motion.learned.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
+                {f.motion.learned.model ? ` · ${claudeModelLabel(f.motion.learned.model)}` : ''}
               </span>
               <button className="icon-btn" title="Copiar guia" onClick={() => navigator.clipboard.writeText(f.motion!.learned!.guide)}>
                 <Copy size={13} />
