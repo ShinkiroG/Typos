@@ -2,7 +2,7 @@ import { Extension, type Editor } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { api } from '../lib'
+import { api, perNode } from '../lib'
 
 /**
  * Corretor desenhado pelo próprio editor. O sublinhado nativo do Chromium só aparece em
@@ -28,26 +28,29 @@ const cache = new Map<string, boolean>()
 const ignorable = (w: string) => w.length < 2 || /^\p{Lu}+$/u.test(w) // siglas
 const blockText = (node: PMNode) => node.textBetween(0, node.content.size, '\n', '￼')
 
+/** as palavras de um bloco (posição contada do começo dele), achadas uma vez só por versão do bloco */
+const blockWords = perNode((node) => {
+  const out: { word: string; from: number; to: number }[] = []
+  for (const m of blockText(node).matchAll(WORD)) if (!ignorable(m[0])) out.push({ word: m[0], from: 1 + m.index!, to: 1 + m.index! + m[0].length })
+  return out
+})
+
 function words(doc: PMNode) {
   const out: { word: string; from: number; to: number }[] = []
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true
     if (!CHECKED.has(node.type.name)) return false
-    for (const m of blockText(node).matchAll(WORD)) {
-      if (ignorable(m[0])) continue
-      out.push({ word: m[0], from: pos + 1 + m.index!, to: pos + 1 + m.index! + m[0].length })
-    }
+    for (const w of blockWords(node)) out.push({ word: w.word, from: pos + w.from, to: pos + w.to })
     return false
   })
   return out
 }
 
-function build(doc: PMNode, caret?: number) {
-  const decos = words(doc)
+/** onde estão os erros agora */
+function errors(doc: PMNode, caret?: number) {
+  return words(doc)
     // a palavra que está sendo digitada só é julgada quando o cursor sai dela
     .filter((w) => cache.get(w.word) && !(caret !== undefined && caret >= w.from && caret <= w.to))
-    .map((w) => Decoration.inline(w.from, w.to, { class: 'spell-error' }))
-  return DecorationSet.create(doc, decos)
 }
 
 async function refresh(view: EditorView) {
@@ -62,7 +65,15 @@ async function refresh(view: EditorView) {
   if (view.isDestroyed) return
   const sel = view.state.selection
   const caret = view.hasFocus() && sel.empty ? sel.head : undefined
-  view.dispatch(view.state.tr.setMeta(spellKey, { decos: build(view.state.doc, caret) }).setMeta('addToHistory', false))
+  const list = errors(view.state.doc, caret)
+  // os mesmos sublinhados de antes: não redesenha nada
+  const drawn = new Set((spellKey.getState(view.state)?.decos.find() ?? []).map((d) => `${d.from}-${d.to}`))
+  if (drawn.size === list.length && list.every((w) => drawn.has(`${w.from}-${w.to}`))) return
+  const decos = DecorationSet.create(
+    view.state.doc,
+    list.map((w) => Decoration.inline(w.from, w.to, { class: 'spell-error' }))
+  )
+  view.dispatch(view.state.tr.setMeta(spellKey, { decos }).setMeta('addToHistory', false))
 }
 
 /** Palavra errada na posição (null se correta ou fora da fala). */

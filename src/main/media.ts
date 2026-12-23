@@ -4,6 +4,7 @@ import { join, dirname, basename, extname } from 'path'
 import { promises as fs, existsSync } from 'fs'
 import { createHash } from 'crypto'
 import { loadSettings } from './settings'
+import { pooled } from './fsx'
 import { profileFromPcm, wavPcm, type SoundProfile } from './soundProfile'
 
 /**
@@ -115,6 +116,9 @@ const keyOf = async (path: string, tag: string) => {
   return createHash('sha1').update(`${tag}|${path}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 20)
 }
 
+/** quantos quadros são tirados ao mesmo tempo (cada um é um ffmpeg que abre o vídeo de novo) */
+const GRABS = 4
+
 /** um quadro do vídeo no tempo t (s) vira um JPG (se ainda não existir); devolve se o arquivo está lá */
 async function grabFrame(ffmpeg: string, path: string, t: number, out: string, width: number, q: number) {
   if (!existsSync(out))
@@ -203,12 +207,19 @@ export function proxyVideo(path: string): Promise<string | null> {
 }
 
 export function initMedia() {
+  let ffInfo: { path: string; version: string; whisper: boolean } | null = null
   ipcMain.handle('media:ffmpeg', async (_e, force?: boolean) => {
     const f = await findFfmpeg(!!force)
     if (!f) return null
-    const v = await run(f.ffmpeg, ['-hide_banner', '-version'], { timeoutMs: 15000 })
-    const w = await run(f.ffmpeg, ['-hide_banner', '-filters'], { timeoutMs: 15000 })
-    return { path: f.ffmpeg, version: v.out.split('\n')[0]?.replace(/^ffmpeg version /, '').split(' ')[0] ?? '?', whisper: /\bwhisper\b/.test(w.out) }
+    // cada Montagem aberta pergunta de novo: a resposta é a mesma enquanto o ffmpeg for o mesmo
+    if (ffInfo?.path === f.ffmpeg && !force) return ffInfo
+    const [v, w] = await Promise.all([
+      run(f.ffmpeg, ['-hide_banner', '-version'], { timeoutMs: 15000 }),
+      run(f.ffmpeg, ['-hide_banner', '-filters'], { timeoutMs: 15000 })
+    ])
+    const info = { path: f.ffmpeg, version: v.out.split('\n')[0]?.replace(/^ffmpeg version /, '').split(' ')[0] ?? '?', whisper: /\bwhisper\b/.test(w.out) }
+    if (v.code === 0 && w.code === 0) ffInfo = info
+    return info
   })
 
   ipcMain.handle('media:pick', async () => {
@@ -298,13 +309,14 @@ export async function extractFrames(path: string, outRoot: string, n = 8): Promi
   const key = createHash('sha1').update(`${path}|${st.size}|${st.mtimeMs}|${n}`).digest('hex').slice(0, 16)
   const dir = join(outRoot, key)
   await fs.mkdir(dir, { recursive: true })
-  const out: string[] = []
-  for (let i = 0; i < n; i++) {
+  const files = await pooled(Array.from({ length: n }), GRABS, async (_, i) => {
     // evita o primeiro/último instante (fade de abertura/fechamento)
     const t = info.duration * ((i + 0.5) / n)
     const f = join(dir, `f${String(i + 1).padStart(2, '0')}.jpg`)
-    if (await grabFrame(ff.ffmpeg, path, t, f, 640, 4)) out.push(f)
-  }
+    if (await grabFrame(ff.ffmpeg, path, t, f, 640, 4)) return f
+    return null
+  })
+  const out = files.filter((f): f is string => !!f)
   return out.length ? out : { error: 'não deu pra tirar quadros desse vídeo' }
 }
 
@@ -358,11 +370,9 @@ export async function framesForFocus(
   await fs.mkdir(dir, { recursive: true })
   const out: { path: string; kind: 'even' | 'burst'; group: number; index: number; t: number; fps: number }[] = []
   const d = info.duration
-  for (let i = 0; i < plan.even; i++) {
-    const t = d * ((i + 0.5) / plan.even)
-    const f = join(dir, `e${String(i + 1).padStart(2, '0')}.jpg`)
-    if (await grabFrame(ff.ffmpeg, path, t, f, 640, 4)) out.push({ path: f, kind: 'even', group: 0, index: i, t, fps: plan.fps })
-  }
+  const even = Array.from({ length: plan.even }, (_, i) => ({ i, t: d * ((i + 0.5) / plan.even), f: join(dir, `e${String(i + 1).padStart(2, '0')}.jpg`) }))
+  const got = await pooled(even, GRABS, (x) => grabFrame(ff.ffmpeg, path, x.t, x.f, 640, 4))
+  even.forEach((x, k) => got[k] && out.push({ path: x.f, kind: 'even', group: 0, index: x.i, t: x.t, fps: plan.fps }))
   // sequências: quadros seguidos (8 q/s, ou 24 q/s no quadro a quadro) em pontos diferentes do vídeo (dá pra "ver" o movimento)
   const span = plan.perBurst / plan.fps
   for (let b = 0; b < plan.bursts; b++) {
@@ -388,12 +398,12 @@ export async function framesAt(path: string, times: number[], outRoot: string, w
   if (!st) return times.map(() => null)
   const dir = join(outRoot, createHash('sha1').update(`${path}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 16))
   await fs.mkdir(dir, { recursive: true })
-  const out: (string | null)[] = []
-  for (const t of times) {
-    const f = join(dir, `t${Math.max(0, t).toFixed(2)}${width === 480 ? '' : '-' + width}.jpg`)
-    out.push((await grabFrame(ff.ffmpeg, path, t, f, width, width === 480 ? 5 : 2)) ? f : null)
-  }
-  return out
+  const files = times.map((t) => join(dir, `t${Math.max(0, t).toFixed(2)}${width === 480 ? '' : '-' + width}.jpg`))
+  // tempo repetido é o mesmo arquivo: tira uma vez só
+  const want = [...new Map(files.map((f, i) => [f, times[i]]))]
+  const got = await pooled(want, GRABS, ([f, t]) => grabFrame(ff.ffmpeg, path, t, f, width, width === 480 ? 5 : 2))
+  const ok = new Set(want.filter((_, i) => got[i]).map(([f]) => f))
+  return files.map((f) => (ok.has(f) ? f : null))
 }
 
 // ---------- baixar vídeo (YouTube etc.) com o yt-dlp ----------

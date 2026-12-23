@@ -80,3 +80,18 @@ export function serial() {
     return next
   }
 }
+
+/** roda `job` em cada item, até `n` ao mesmo tempo, e devolve os resultados na ordem dos itens */
+export async function pooled<T, R>(items: T[], n: number, job: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  await Promise.all(
+    Array.from({ length: Math.min(n, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++
+        out[i] = await job(items[i], i)
+      }
+    })
+  )
+  return out
+}

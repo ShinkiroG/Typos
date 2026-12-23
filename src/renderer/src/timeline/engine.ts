@@ -1,5 +1,6 @@
 import { LiveAudio } from '../audio'
-import { absPath, clipEnd, envelopeAt, fileUrl, type Clip } from '../lib'
+import { Holding } from '../audioCache'
+import { absPath, clipEnd, envelopeAt, type Clip } from '../lib'
 
 /** Picos por segundo usados pra desenhar a forma de onda. */
 export const PEAKS_PER_SEC = 100
@@ -15,6 +16,7 @@ interface Loaded {
  */
 export class AudioEngine {
   private audio = new LiveAudio()
+  private held = new Holding()
   private cache = new Map<string, Promise<Loaded>>()
   private ready = new Map<string, Loaded>()
   private nodes: { src: AudioBufferSourceNode; gain: GainNode }[] = []
@@ -33,9 +35,7 @@ export class AudioEngine {
     if (!p) {
       p = (async () => {
         const abs = /^[a-zA-Z]:[\\/]/.test(c.path) ? c.path : absPath({ id: '', name: '', path: c.path })
-        const res = await fetch(fileUrl(abs))
-        if (!res.ok) throw new Error(`Não achei o áudio ${c.path}`)
-        const buffer = await this.audio.get().decodeAudioData(await res.arrayBuffer())
+        const buffer = await this.held.take(abs, this.audio.get().sampleRate)
         const loaded = { buffer, peaks: computePeaks(buffer) }
         this.ready.set(c.path, loaded)
         return loaded
@@ -128,6 +128,7 @@ export class AudioEngine {
     this.stopNodes()
     this.playing = false
     this.audio.close()
+    this.held.release()
   }
 }
 

@@ -158,6 +158,14 @@ const saveLayout = (l: typeof LAYOUT_DEF) => {
   }
 }
 
+/** onde a timeline acaba (contado uma vez por versão dela: o relógio do play pergunta a cada quadro) */
+const ends = new WeakMap<MontageClip[], number>()
+function timelineEnd(clips: MontageClip[]) {
+  let end = ends.get(clips)
+  if (end === undefined) ends.set(clips, (end = clips.reduce((m, c) => Math.max(m, clipEndT(c)), 0)))
+  return end
+}
+
 type WStatus = Awaited<ReturnType<typeof api.whisperStatus>>
 
 export function Montage({
@@ -334,7 +342,24 @@ export function Montage({
     scrollAcc.current = pr.scrollTop
   }
   /** falas e capítulos que o teleprompter mostra */
-  const prompterBlocks = prompter ? getBlocks().filter((b) => (b.type === 'paragraph' || b.type === 'chapter') && b.text.trim()) : []
+  const scriptBlocks = getBlocks()
+  const prompterBlocks = useMemo(
+    () => (prompter ? scriptBlocks.filter((b) => (b.type === 'paragraph' || b.type === 'chapter') && b.text.trim()) : []),
+    [prompter, scriptBlocks]
+  )
+  const prompterOptions = useMemo(
+    () =>
+      prompterBlocks.map((b) => (
+        <option key={b.index} value={b.index}>
+          {b.type === 'chapter' ? '■ ' : ''}
+          {b.text.length > 48 ? b.text.slice(0, 48) + '…' : b.text}
+        </option>
+      )),
+    [prompterBlocks]
+  )
+  /** palavras no teleprompter (contadas de novo a cada vez que ele é redesenhado) */
+  const prompterWords = useRef<number | null>(null)
+  prompterWords.current = null
   // ao aparecer (gravar/ensaiar), já começa no ponto escolhido
   const prompterShown = !source && prompter && (!!rec || rehearse)
   useEffect(() => {
@@ -621,13 +646,27 @@ export function Montage({
   useEffect(() => {
     if (!active) return
     let raf = 0
+    // parada e sem nada mudando, a tela já está certa: em vez de refazer tudo 60 vezes por segundo, confere
+    // de vez em quando (a cópia leve de um vídeo ou o lettering podem ficar prontos depois)
+    let seen = { t: -1, data: dataRef.current, left: -1 }
+    let restAt = 0
+    let nextAt = 0
     const tick = () => {
+      raf = requestAnimationFrame(tick)
       const t = engine.position()
+      const left = scrollRef.current?.scrollLeft ?? 0
+      const clock = performance.now()
+      const busy = engine.playing || !!recRef.current || rehearseRef.current
+      if (busy || t !== seen.t || dataRef.current !== seen.data || left !== seen.left) {
+        seen = { t, data: dataRef.current, left }
+        restAt = clock + 500
+      } else if (clock > restAt && clock < nextAt) return
+      nextAt = clock + 250
       posRef.current = t
       if (playheadRef.current) {
         playheadRef.current.style.transform = `translateX(${t * pps}px)`
         // rolou a timeline: o cursor não passa por cima dos nomes das faixas
-        const behind = t * pps < (scrollRef.current?.scrollLeft ?? 0) - 1
+        const behind = t * pps < left - 1
         playheadRef.current.style.visibility = behind ? 'hidden' : ''
       }
       if (tcRef.current) tcRef.current.textContent = fmtTc(t)
@@ -645,7 +684,7 @@ export function Montage({
       lastFrame.current = now
       if (pr && (r || rehearseRef.current)) {
         // desce sozinho na velocidade escolhida: pixels por palavra × palavras por segundo
-        const words = Math.max(1, (pr.textContent ?? '').split(/\s+/).filter(Boolean).length)
+        const words = (prompterWords.current ??= Math.max(1, (pr.textContent ?? '').split(/\s+/).filter(Boolean).length))
         const text = Math.max(1, pr.scrollHeight - pr.clientHeight * 0.9)
         scrollAcc.current += (text / words) * (prompterWpmRef.current / 60) * dt
         pr.scrollTop = scrollAcc.current
@@ -655,13 +694,11 @@ export function Montage({
         const x = 132 + t * pps - sc.scrollLeft
         if (x > sc.clientWidth - 40) sc.scrollLeft += sc.clientWidth * 0.7
       }
-      const end = Math.max(0, ...dataRef.current.clips.map(clipEndT))
       // gravando, a timeline segue andando mesmo depois do último corte (ou com ela vazia)
-      if (engine.playing && !r && t > end + 0.5) {
+      if (engine.playing && !r && t > timelineEnd(dataRef.current.clips) + 0.5) {
         engine.pause()
         setPlaying(false)
       }
-      raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
@@ -2406,7 +2443,7 @@ export function Montage({
           <span className="mt-tc" ref={tcRef}>
             0:00.00
           </span>
-          <span className="muted small">/ {fmtTc(Math.max(0, ...data.clips.map(clipEndT)))}</span>
+          <span className="muted small">/ {fmtTc(timelineEnd(data.clips))}</span>
           {rec && (
             <span className="mt-meter" title="Nível do microfone">
               <i ref={meterRef} />
@@ -2452,12 +2489,7 @@ export function Montage({
                 Começar em
                 <select value={prompterFrom ?? ''} onChange={(e) => setPrompterFrom(e.target.value === '' ? null : Number(e.target.value))}>
                   <option value="">Início</option>
-                  {prompterBlocks.map((b) => (
-                    <option key={b.index} value={b.index}>
-                      {b.type === 'chapter' ? '■ ' : ''}
-                      {b.text.length > 48 ? b.text.slice(0, 48) + '…' : b.text}
-                    </option>
-                  ))}
+                  {prompterOptions}
                 </select>
               </label>
             </>

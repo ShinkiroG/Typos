@@ -1,4 +1,5 @@
 import { Mark, mergeAttributes, getMarkRange, type Editor } from '@tiptap/core'
+import { perNode } from '../lib'
 
 /**
  * Referência bibliográfica presa a um trecho do texto (como um link). Passar o mouse mostra a fonte;
@@ -40,22 +41,28 @@ export function referenceAt(editor: Editor, pos: number): RefRange | null {
   return { ...range, id: mark.attrs.id, text: mark.attrs.text }
 }
 
+/** os trechos com referência de um bloco, com a posição contada do começo dele */
+const blockRefs = perNode((block) => {
+  const out: (RefRange & { excerpt: string })[] = []
+  block.descendants((node, pos) => {
+    const m = node.isText && node.marks.find((x) => x.type.name === 'reference')
+    if (m) out.push({ from: 1 + pos, to: 1 + pos + node.nodeSize, id: m.attrs.id, text: m.attrs.text, excerpt: node.text ?? '' })
+  })
+  return out
+})
+
 /** todas as referências do roteiro, na ordem (trechos vizinhos com a mesma ref viram um só) */
 export function allReferences(editor: Editor) {
-  const type = editor.schema.marks.reference
   const out: (RefRange & { excerpt: string; block: number })[] = []
   editor.state.doc.forEach((block, offset, index) => {
-    block.descendants((node, pos) => {
-      if (!node.isText) return
-      const m = node.marks.find((x) => x.type === type)
-      if (!m) return
-      const from = offset + 1 + pos
+    for (const r of blockRefs(block)) {
+      const from = offset + r.from
       const last = out[out.length - 1]
-      if (last && last.id === m.attrs.id && last.to === from) {
-        last.to = from + node.nodeSize
-        last.excerpt += node.text
-      } else out.push({ from, to: from + node.nodeSize, id: m.attrs.id, text: m.attrs.text, excerpt: node.text ?? '', block: index })
-    })
+      if (last && last.id === r.id && last.to === from) {
+        last.to = offset + r.to
+        last.excerpt += r.excerpt
+      } else out.push({ ...r, from, to: offset + r.to, block: index })
+    }
   })
   return out
 }

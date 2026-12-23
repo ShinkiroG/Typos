@@ -1,7 +1,9 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Volume2, VolumeX, Plus, Ear, EarOff, Link2 } from 'lucide-react'
 import { clipDur, clipEndT, formatTime, uid, type MontageClip, type MontageData, type MontageMarker, type MontageMedia, type MontageTrack } from '../lib'
-import { PEAKS_PER_SEC, butted, fadeInGain, fadeOutGain, xfadeHalf, type MontageEngine } from './engine'
+import { PEAKS_PER_SEC, butted, fadeInGain, fadeOutGain, xfadeHalf, type LoadedAudio, type MontageEngine } from './engine'
+import { indexClips } from './clipIndex'
+import { watchNear } from './nearView'
 import { BlockLayer } from './BlockLayer'
 import { snapMove } from './snap'
 import { shiftTracks } from './trackShift'
@@ -173,6 +175,8 @@ export function EditTimeline(p: Props) {
   const end = Math.max(30, Math.max(0, ...data.clips.map(clipEndT), ...(data.blocks ?? []).map((b) => b.end)) + 20, (view.w - HEAD_W) / pps)
   const width = end * pps
   const mediaDur = (id: string) => mediaLen(p.media.get(id))
+  const index = useMemo(() => indexClips(data.clips), [data.clips])
+  const picked = useMemo(() => new Set(p.selected), [p.selected])
 
   // ---------- seleção por caixa (arrastar no vazio) ----------
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
@@ -288,8 +292,14 @@ export function EditTimeline(p: Props) {
   }
 
   const trackAt = (clientY: number): MontageTrack | null => {
-    const el = document.elementsFromPoint(scrollRef.current!.getBoundingClientRect().left + HEAD_W + 4, clientY).find((e) => (e as HTMLElement).dataset?.track)
-    return el ? data.tracks.find((t) => t.id === (el as HTMLElement).dataset.track) ?? null : null
+    const sc = scrollRef.current!
+    const box = sc.getBoundingClientRect()
+    if (clientY < box.top || clientY >= box.bottom) return null
+    for (const el of sc.querySelectorAll<HTMLElement>('.mt-lane[data-track]')) {
+      const r = el.getBoundingClientRect()
+      if (clientY >= r.top && clientY < r.bottom) return data.tracks.find((t) => t.id === el.dataset.track) ?? null
+    }
+    return null
   }
 
   const onClipDown = (e: React.PointerEvent, c: MontageClip) => {
@@ -354,6 +364,13 @@ export function EditTimeline(p: Props) {
     if (r.right - e.clientX <= JOIN_HIT_PX && next) return p.onJoinMenu(e, next.id)
     p.onClipMenu(e, c)
   }
+
+  // as funções de cada corte são sempre as mesmas (chamam a versão mais nova): arrastar um corte não redesenha os outros
+  const clipEvents = useRef({ onClipDown, onClipDouble, onClipContext })
+  clipEvents.current = { onClipDown, onClipDouble, onClipContext }
+  const clipDown = useCallback((e: React.PointerEvent, c: MontageClip) => clipEvents.current.onClipDown(e, c), [])
+  const clipDouble = useCallback((e: React.MouseEvent, c: MontageClip) => clipEvents.current.onClipDouble(e, c), [])
+  const clipContext = useCallback((e: React.MouseEvent, c: MontageClip) => clipEvents.current.onClipContext(e, c), [])
 
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current
@@ -688,31 +705,30 @@ export function EditTimeline(p: Props) {
                         {(gap.end - gap.start) * pps > 70 && <span>Delete fecha o vão</span>}
                       </div>
                     )}
-                    {data.clips
-                      .filter((c) => c.track === tr.id)
+                    {(index.byTrack.get(tr.id) ?? [])
                       .map((c) => (
                         <ClipView
                           key={c.id}
                           c={c}
                           trackKind={tr.kind}
-                          linked={!!c.link && data.clips.some((x) => x.link === c.link && x.id !== c.id)}
+                          linked={index.linked.has(c.id)}
                           m={p.media.get(c.media)}
                           pps={pps}
                           height={trackHeight(tr) - 8}
-                          sel={p.selected.includes(c.id)}
+                          sel={picked.has(c.id)}
                           blade={p.tool === 'blade'}
-                          engine={p.engine}
-                          wavesVersion={p.wavesVersion}
-                          onDown={onClipDown}
-                          onDouble={onClipDouble}
-                          onMenu={onClipContext}
+                          audio={p.engine.get(c.media)}
+                          scrollRef={scrollRef}
+                          onDown={clipDown}
+                          onDouble={clipDouble}
+                          onMenu={clipContext}
                         />
                       ))}
-                    {data.clips
-                      .filter((c) => c.track === tr.id && c.splice)
+                    {(index.byTrack.get(tr.id) ?? [])
+                      .filter((c) => c.splice)
                       .map((c) => {
                         // só onde os cortes estão colados (com vão entre eles o crossfade não age, então não aparece)
-                        const prev = data.clips.find((x) => x.id !== c.id && x.track === tr.id && butted(x, c))
+                        const prev = index.before.get(c.id)
                         if (!prev) return null
                         const half = xfadeHalf(prev, c, mediaDur)
                         const w = 2 * half * pps
@@ -720,7 +736,7 @@ export function EditTimeline(p: Props) {
                         return (
                           <div
                             key={'x' + c.id}
-                            className={'mt-xfade' + (w < 10 ? ' thin' : '') + (p.selected.includes(c.id) ? ' sel' : '')}
+                            className={'mt-xfade' + (w < 10 ? ' thin' : '') + (picked.has(c.id) ? ' sel' : '')}
                             style={{ left: c.start * pps - w / 2, width: w }}
                             title={
                               `Crossfade de ${Math.round(half * 2000)} ms` +
@@ -900,8 +916,8 @@ const ClipView = memo(function ClipView({
   height,
   sel,
   blade,
-  engine,
-  wavesVersion,
+  audio,
+  scrollRef,
   onDown,
   onDouble,
   onMenu
@@ -915,8 +931,9 @@ const ClipView = memo(function ClipView({
   height: number
   sel: boolean
   blade: boolean
-  engine: MontageEngine
-  wavesVersion: number
+  /** o áudio de prévia deste arquivo, quando já carregou */
+  audio?: LoadedAudio
+  scrollRef: React.RefObject<HTMLDivElement | null>
   onDown: (e: React.PointerEvent, c: MontageClip) => void
   onDouble: (e: React.MouseEvent, c: MontageClip) => void
   onMenu: (e: React.MouseEvent, c: MontageClip) => void
@@ -937,7 +954,7 @@ const ClipView = memo(function ClipView({
         (linked ? (trackKind === 'video' ? '\nO som está vinculado numa faixa de áudio (anda junto)' : '\nSom vinculado ao vídeo (anda junto; arraste pra cima/baixo pra trocar de faixa)') : '')
       }
     >
-      {m?.hasAudio && !(trackKind === 'video' && c.audioOff) && <Wave c={c} engine={engine} width={w} height={height} version={wavesVersion} />}
+      {m?.hasAudio && !(trackKind === 'video' && c.audioOff) && <Wave c={c} audio={audio} width={w} height={height} scrollRef={scrollRef} />}
       <span className="mt-clip-name">
         {linked && <Link2 size={10} className="mt-link" />}
         {m?.name ?? '?'}
@@ -978,13 +995,20 @@ const ClipView = memo(function ClipView({
   )
 })
 
-/** forma de onda do trecho in→out (canvas limitado; o CSS estica se o clipe for enorme) */
-function Wave({ c, engine, width, height, version }: { c: MontageClip; engine: MontageEngine; width: number; height: number; version: number }) {
+/**
+ * Forma de onda do trecho in→out (canvas limitado; o CSS estica se o clipe for enorme). Só fica desenhada
+ * perto da área visível: longe dela o canvas é esvaziado (numa timeline longa com zoom eram centenas de MB).
+ */
+function Wave({ c, audio, width, height, scrollRef }: { c: MontageClip; audio?: LoadedAudio; width: number; height: number; scrollRef: React.RefObject<HTMLDivElement | null> }) {
   const ref = useRef<HTMLCanvasElement>(null)
-  useLayoutEffect(() => {
+  const near = useRef(false)
+  const draw = () => {
     const cv = ref.current
-    const loaded = engine.get(c.media)
-    if (!cv || !loaded) return
+    if (!cv) return
+    if (!near.current || !audio) {
+      if (cv.width) cv.width = 0
+      return
+    }
     const W = Math.min(4000, Math.ceil(width))
     // desenha na altura real (faixa alta = onda mais detalhada, sem esticar borrado)
     const H = Math.max(8, Math.round(height - 16))
@@ -993,16 +1017,28 @@ function Wave({ c, engine, width, height, version }: { c: MontageClip; engine: M
     const g = cv.getContext('2d')!
     g.clearRect(0, 0, W, H)
     g.fillStyle = 'rgba(255,255,255,0.55)'
+    const { peaks } = audio
     const a = c.in * PEAKS_PER_SEC
     const per = ((c.out - c.in) * PEAKS_PER_SEC) / W
     for (let x = 0; x < W; x++) {
       let v = 0
       const i0 = Math.floor(a + x * per)
       const i1 = Math.max(i0 + 1, Math.floor(a + (x + 1) * per))
-      for (let i = i0; i < i1 && i < loaded.peaks.length; i++) v = Math.max(v, loaded.peaks[i])
+      for (let i = i0; i < i1 && i < peaks.length; i++) v = Math.max(v, peaks[i])
       const h = Math.max(1, v * H)
       g.fillRect(x, (H - h) / 2, 1, h)
     }
-  }, [c.in, c.out, c.media, width, height, version, engine])
+  }
+  useLayoutEffect(draw, [c.in, c.out, width, height, audio])
+  const latest = useRef(draw)
+  latest.current = draw
+  useEffect(() => {
+    if (!ref.current || !scrollRef.current) return
+    return watchNear(scrollRef.current, ref.current, (is) => {
+      if (is === near.current) return
+      near.current = is
+      latest.current()
+    })
+  }, [scrollRef])
   return <canvas className="mt-wave" ref={ref} />
 }

@@ -29,9 +29,11 @@ export function FormatBubble({
   const ref = useRef<HTMLDivElement>(null)
   const dragging = useRef(false)
 
+  // a lista de fontes vem do Windows (um PowerShell): só quando a barrinha aparece pela primeira vez
+  const shown = !!pos
   useEffect(() => {
-    if (!fontCache) api.systemFonts().then((f) => setFonts((fontCache = f)))
-  }, [])
+    if (shown && !fontCache) api.systemFonts().then((f) => setFonts((fontCache = f)))
+  }, [shown])
 
   useEffect(() => {
     if (!editor) return

@@ -312,11 +312,15 @@ export function speechLangOf(project: string | undefined, f?: Format) {
 /** "en" → "inglês"; "auto" → "detectar sozinho" */
 export const speechLangLabel = (code: string) => (code === 'auto' ? 'detectar sozinho' : langLabel(code))
 
+// criar o tradutor de nomes é caro e a barra do topo pede vários a cada redesenho
+let langNames: Intl.DisplayNames | null = null
+
 /** "pt-BR" → "português (Brasil)" */
 export function langLabel(code: string) {
   if (code === 'off') return 'desligado'
   try {
-    return new Intl.DisplayNames(['pt-BR'], { type: 'language' }).of(code) ?? code
+    langNames ??= new Intl.DisplayNames(['pt-BR'], { type: 'language' })
+    return langNames.of(code) ?? code
   } catch {
     return code
   }
@@ -469,6 +473,20 @@ export interface Stats {
 
 export const countWords = (text: string) => text.trim().split(/\s+/).filter(Boolean).length
 
+/**
+ * Conta feita uma vez por bloco. Os nós do ProseMirror nunca mudam (editar um bloco cria outro nó), então
+ * digitar numa fala só refaz a conta daquela fala, e não a do roteiro inteiro a cada tecla.
+ */
+export function perNode<T>(make: (node: PMNode) => T): (node: PMNode) => T {
+  const memo = new WeakMap<PMNode, T>()
+  return (node) => {
+    let v = memo.get(node)
+    if (v === undefined) memo.set(node, (v = make(node)))
+    return v
+  }
+}
+const spokenWords = perNode((n) => countWords(n.textContent))
+
 export function computeStats(doc: PMNode, wpm: number): Stats {
   const s: Stats = { words: 0, seconds: 0, chapters: 0, prompts: 0, transitions: 0, soundUps: 0, sonoras: 0 }
   let pause = 0
@@ -476,7 +494,7 @@ export function computeStats(doc: PMNode, wpm: number): Stats {
   doc.forEach((n) => {
     switch (n.type.name) {
       case 'paragraph': {
-        const words = countWords(n.textContent)
+        const words = spokenWords(n)
         s.words += words
         // fala com ritmo próprio (esticada/encolhida na timeline) usa a duração dela
         speech += Number(n.attrs.seconds) || (words / Math.max(wpm, 1)) * 60
@@ -664,6 +682,8 @@ export interface Segment {
   start: number
   end: number
   label: string
+  /** fala com ritmo próprio (esticada ou encolhida na timeline) */
+  custom?: boolean
 }
 
 export interface Timing {
@@ -673,6 +693,27 @@ export interface Timing {
   blockStarts: number[]
   total: number
 }
+
+/** os blocos do roteiro como a Montagem usa (teleprompter, corte automático, letterings); a mesma lista enquanto o texto não muda */
+export const docBlocks = perNode((doc) => {
+  const out: { index: number; type: string; text: string; seconds?: number }[] = []
+  doc.forEach((n, _o, i) => out.push({ index: i, type: n.type.name, text: n.textContent, seconds: Number(n.attrs.seconds) || undefined }))
+  return out
+})
+
+/** o texto do bloco e as palavras dele, com a posição contada do começo do bloco */
+const blockWords = perNode((node) => {
+  const words: { from: number; to: number; text: string; w: number }[] = []
+  if (node.type.name === 'paragraph')
+    node.descendants((child, pos) => {
+      if (!child.isText) return
+      for (const m of child.text!.matchAll(/\S+/g)) {
+        const from = 1 + pos + m.index!
+        words.push({ from, to: from + m[0].length, text: m[0], w: m[0].length + 3 })
+      }
+    })
+  return { label: node.textContent.trim(), words, sumW: words.reduce((s, x) => s + x.w, 0) }
+})
 
 export function buildTiming(doc: PMNode, wpm: number): Timing {
   const perWord = 60 / Math.max(wpm, 1)
@@ -684,27 +725,18 @@ export function buildTiming(doc: PMNode, wpm: number): Timing {
   doc.forEach((node, offset) => {
     blockStarts.push(t)
     const name = node.type.name
-    const label = node.textContent.trim()
+    const { label, words: local, sumW } = blockWords(node)
     if (name === 'paragraph') {
       // cada palavra ganha um pedaço proporcional ao tamanho, mas o total respeita o ppm
-      const local: { from: number; to: number; text: string; w: number }[] = []
-      node.descendants((child, pos) => {
-        if (!child.isText) return
-        for (const m of child.text!.matchAll(/\S+/g)) {
-          const from = offset + 1 + pos + m.index!
-          local.push({ from, to: from + m[0].length, text: m[0], w: m[0].length + 3 })
-        }
-      })
       if (!local.length) return
       const dur = Number(node.attrs.seconds) || local.length * perWord
-      const sumW = local.reduce((s, x) => s + x.w, 0)
       const start = t
       for (const x of local) {
         const d = (x.w / sumW) * dur
-        words.push({ from: x.from, to: x.to, start: t, end: t + d, text: x.text })
+        words.push({ from: offset + x.from, to: offset + x.to, start: t, end: t + d, text: x.text })
         t += d
       }
-      segments.push({ kind: name, pos: offset, start, end: t, label })
+      segments.push({ kind: name, pos: offset, start, end: t, label, ...(node.attrs.seconds ? { custom: true } : {}) })
     } else if (name === 'soundUp' || name === 'sonora') {
       const d = Number(node.attrs.seconds) || 0
       segments.push({ kind: name, pos: offset, start: t, end: t + d, label: label || (name === 'sonora' ? 'pausa' : 'sobe som') })

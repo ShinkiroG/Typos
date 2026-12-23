@@ -81,7 +81,12 @@ export function syncLinks(prev: MontageData | null, next: MontageData): MontageD
   const prevById = new Map((prev?.clips ?? []).map((c) => [c.id, c]))
   const group = (clips: MontageClip[]) => {
     const g = new Map<string, MontageClip[]>()
-    for (const c of clips) if (c.link) g.set(c.link, [...(g.get(c.link) ?? []), c])
+    for (const c of clips) {
+      if (!c.link) continue
+      const list = g.get(c.link)
+      if (list) list.push(c)
+      else g.set(c.link, [c])
+    }
     return g
   }
   const prevLinks = group(prev?.clips ?? [])
@@ -143,9 +148,11 @@ export function syncLinks(prev: MontageData | null, next: MontageData): MontageD
     }
 
   // 2) um lado sumiu: o outro sai junto (faixa apagada: só perde o vínculo)
+  const alive = new Set(clips.map((c) => c.id))
   if (prev)
+    // (apagar um lado só mexe no par dele: a lista de quem ainda existe vale pro laço todo)
     for (const [L, before] of prevLinks) {
-      const gone = before.filter((c) => !clips.some((x) => x.id === c.id))
+      const gone = before.filter((c) => !alive.has(c.id))
       if (!gone.length) continue
       const trackGone = gone.some((c) => !kind.has(c.track))
       for (const o of before) {
@@ -175,7 +182,8 @@ export function syncLinks(prev: MontageData | null, next: MontageData): MontageD
   }
 
   // o vídeo do par fica sempre mudo (quem toca é o som vinculado)
-  for (const c of clips) if (c.link && isVideo(c) && !c.audioOff && clips.some((x) => x.id !== c.id && x.link === c.link)) patch(c.id, { audioOff: true })
+  const pairs = group(clips)
+  for (const c of clips) if (c.link && isVideo(c) && !c.audioOff && pairs.get(c.link)!.length > 1) patch(c.id, { audioOff: true })
 
   // 4) vídeo com som e sem par: o som desce pra uma faixa de áudio
   for (const c of [...clips]) {

@@ -19,7 +19,7 @@ import { initHistory, beforeSave, snapshotNow, projectId, adoptDir, onOpen } fro
 import { relocatePaths, validId } from './historyCore'
 import { initRelink } from './relink'
 import { initExportProject, fixExternalPaths } from './exportProject'
-import { jsonEsc, listFiles, readJson, serial, writeJson } from './fsx'
+import { jsonEsc, listFiles, pooled, readJson, serial, writeJson } from './fsx'
 
 // rs://local/<caminho absoluto codificado> serve imagens/áudios locais pro renderer.
 // Sem bypassCSP: o CSP de cada página decide o que ela pode ler (a do app libera rs:, a demo da IA não)
@@ -254,6 +254,9 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('will-frame-navigate', (e) => !localUrl(e.url) && e.preventDefault())
 })
 
+/** pedaço de leitura do rs:// (o padrão de 64 KB fazia um áudio de prévia grande chegar em milhares de pedaços) */
+const CHUNK = 512 * 1024
+
 app.whenReady().then(() => {
   protocol.handle('rs', async (req) => {
     const p = decodeURIComponent(new URL(req.url).pathname.slice(1))
@@ -277,10 +280,10 @@ app.whenReady().then(() => {
       }
       headers.set('Content-Range', `bytes ${start}-${end}/${size}`)
       headers.set('Content-Length', String(end - start + 1))
-      return new Response(Readable.toWeb(createReadStream(p, { start, end })) as ReadableStream, { status: 206, headers })
+      return new Response(Readable.toWeb(createReadStream(p, { start, end, highWaterMark: CHUNK })) as ReadableStream, { status: 206, headers })
     }
     headers.set('Content-Length', String(size))
-    return new Response(Readable.toWeb(createReadStream(p)) as ReadableStream, { status: 200, headers })
+    return new Response(Readable.toWeb(createReadStream(p, { highWaterMark: CHUNK })) as ReadableStream, { status: 200, headers })
   })
   createWindow()
   loadSettings().then((s) => initUpdater({ window: () => win, beforeQuit: prepareQuit }, s.autoUpdate))
@@ -404,14 +407,22 @@ const tc = (t: number) => {
 }
 const nodeText = (n: any): string => (typeof n?.text === 'string' ? n.text : Array.isArray(n?.content) ? n.content.map(nodeText).join('') : '')
 
+/** o que já está gravado em cada arquivo gerado (e a data dele): o autosave não relê todos a cada vez */
+const generated = new Map<string, { body: string; mtimeMs: number; size: number }>()
+
 /** escreve os arquivos da pasta e apaga os que sobraram (só os que o Typos gerou) */
 async function writeGenerated(dir: string, files: Map<string, string>) {
   if (!files.size && !existsSync(dir)) return
   await fs.mkdir(dir, { recursive: true })
   for (const [name, body] of files) {
     const path = join(dir, name)
-    const old = await fs.readFile(path, 'utf8').catch(() => null)
+    const known = generated.get(path)
+    const st = await fs.stat(path).catch(() => null)
+    if (known && st && known.body === body && known.mtimeMs === st.mtimeMs && known.size === st.size) continue
+    const old = st && (await fs.readFile(path, 'utf8').catch(() => null))
     if (old !== body) await fs.writeFile(path, body, 'utf8')
+    const now = await fs.stat(path).catch(() => null)
+    if (now) generated.set(path, { body, mtimeMs: now.mtimeMs, size: now.size })
   }
   for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
     if (files.has(name) || !name.toLowerCase().endsWith('.md')) continue
@@ -559,14 +570,15 @@ ipcMain.handle('project:drafts', async (_e, keep?: string) => {
   } catch {
     return out
   }
-  for (const n of names) {
+  // vários ao mesmo tempo: a tela inicial espera por isso
+  await pooled(names, 6, async (n) => {
     const dir = join(draftsDir(), n)
     const data = await readJson<any>(join(dir, PROJECT_FILE), null)
-    const hasAssets = (await dirSize(join(dir, ASSETS_DIR))) > 0
+    const hasAssets = await hasFiles(join(dir, ASSETS_DIR))
     const titled = data && data.title && data.title !== 'Sem título'
     if (!data || (!hasAssets && !titled && !(data.doc?.content ?? []).slice(1).some(docHasText))) {
       if (resolve(dir) !== resolve(keep ?? '')) await fs.rm(dir, { recursive: true, force: true }).catch(() => null)
-      continue
+      return
     }
     const preview = (data.doc?.content ?? [])
       .filter((b: any) => b.type === 'paragraph')
@@ -574,7 +586,7 @@ ipcMain.handle('project:drafts', async (_e, keep?: string) => {
       .join(' ')
       .slice(0, 90)
     out.push({ dir, title: data.title, updatedAt: data.updatedAt, preview })
-  }
+  })
   return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 })
 
@@ -583,6 +595,16 @@ ipcMain.handle('project:deleteDraft', async (_e, dir: string) => {
 })
 
 // ---------- armazenamento: rascunhos, cache, recentes ----------
+/** tem algum arquivo com conteúdo na pasta (ou nas de dentro)? Para no primeiro que achar. */
+async function hasFiles(dir: string): Promise<boolean> {
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => [] as import('fs').Dirent[])
+  for (const e of entries) {
+    const p = join(dir, e.name)
+    if (e.isDirectory() ? await hasFiles(p) : (await fs.stat(p).catch(() => ({ size: 0 }))).size > 0) return true
+  }
+  return false
+}
+
 async function dirSize(dir: string): Promise<number> {
   let total = 0
   let entries: import('fs').Dirent[] = []
