@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/react'
 import { Play, Pause, SkipBack, Music, Sparkles, Scissors, Trash2, ZoomIn, ZoomOut, Eraser, Loader2, RotateCcw } from 'lucide-react'
 import { AudioEngine, PEAKS_PER_SEC } from '../timeline/engine'
@@ -99,7 +99,7 @@ function placeBlock(tr: Transaction, point: { pos: number; split: boolean }, nod
   return tr.insert(pos, node)
 }
 
-export function Timeline({
+export const Timeline = memo(function Timeline({
   editor,
   dir,
   timing,
@@ -779,6 +779,106 @@ export function Timeline({
   const ticker = wordIdx >= 0 ? timing.words.slice(Math.max(0, wordIdx - 9), wordIdx + 1) : []
   const step = [1, 2, 5, 10, 15, 30, 60, 120].find((s) => s * pps >= 64) ?? 120
 
+  // as falas na timeline: num memo, o destaque palavra por palavra do play não redesenha todas; a chave é a ordem
+  // (e não a posição no texto), senão uma tecla recriava na tela todos os blocos depois do cursor
+  const textLane = useMemo(
+    () =>
+      timing.segments.map((s, i) =>
+        s.end > s.start ? (
+          <div
+            key={i}
+            className={
+              'tl-seg t-' +
+              s.kind +
+              (speechDrag?.pos === s.pos ? ' dragging' : '') +
+              (selSeg?.pos === s.pos && selSeg.kind === s.kind ? ' selected' : '') +
+              (s.kind === 'paragraph' && s.custom ? ' custom' : '')
+            }
+            style={{
+              left: s.start * pps,
+              width: Math.max(2, (s.end - s.start) * pps),
+              transform: speechDrag?.pos === s.pos ? `translateX(${speechDrag.dx * pps}px)` : undefined
+            }}
+            onDoubleClick={() => TIMED_PAUSES.includes(s.kind) && setEditingPause(s.pos)}
+            title={
+              TIMED_PAUSES.includes(s.kind)
+                ? `${s.label}\n\nClique: vai pro texto · Duplo clique: escrever anotação · Borda: duração`
+                : `${s.label}\n\nArraste: mover (o vão vira pausa) ou reordenar · Borda: ritmo da fala (duplo clique volta ao automático)`
+            }
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              setSelSeg({ pos: s.pos, kind: s.kind })
+              setSelected(null)
+              setTlMenu({ x: e.clientX, y: e.clientY, seg: { pos: s.pos, kind: s.kind } })
+            }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return
+              e.stopPropagation()
+              setSelSeg({ pos: s.pos, kind: s.kind })
+              setSelected(null)
+              if (TIMED_PAUSES.includes(s.kind)) {
+                drag.current = { mode: 'pauseMove', pos: s.pos, x0: e.clientX, seg: s, moved: false }
+                return
+              }
+              drag.current = { mode: 'speechMove', seg: s, x0: e.clientX, moved: false }
+            }}
+          >
+            {editingPause === s.pos ? (
+              <input
+                key={s.pos}
+                className="tl-seg-input"
+                autoFocus
+                defaultValue={s.label === 'pausa' || s.label === 'sobe som' ? '' : s.label}
+                placeholder="anotação da pausa…"
+                onPointerDown={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  e.stopPropagation()
+                  if (e.key === 'Enter') e.currentTarget.blur()
+                  if (e.key === 'Escape') setEditingPause(null)
+                }}
+                onBlur={(e) => {
+                  if (editingPause === s.pos) setPauseText(s.pos, e.currentTarget.value)
+                  setEditingPause(null)
+                }}
+              />
+            ) : (
+              s.label
+            )}
+            {s.kind === 'paragraph' && (
+              <span
+                className="tl-seg-handle"
+                title="Arraste pra mudar o ritmo desta fala · duplo clique: volta ao automático"
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                  drag.current = { mode: 'speechResize', pos: s.pos, x0: e.clientX, dur0: s.end - s.start }
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation()
+                  setSpeechSeconds(s.pos, null)
+                }}
+              />
+            )}
+            {TIMED_PAUSES.includes(s.kind) && (
+              <span
+                className="tl-seg-handle"
+                title="Arraste pra mudar a duração"
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                  drag.current = { mode: 'pauseResize', pos: s.pos, x0: e.clientX, dur0: s.end - s.start }
+                }}
+              />
+            )}
+          </div>
+        ) : (
+          <div key={i} className={'tl-marker t-' + s.kind} style={{ left: s.start * pps }} title={s.label} onClick={() => seek(s.start)}>
+            {s.kind === 'chapter' && <span>{s.label}</span>}
+          </div>
+        )
+      ),
+    [timing, pps, speechDrag, selSeg, editingPause, editor, seek]
+  )
+
   return (
     <section className="timeline" style={{ height }} tabIndex={-1}>
       <div
@@ -953,98 +1053,7 @@ export function Timeline({
           </div>
 
           <div className="tl-textlane" style={{ top: RULER_H, height: TEXT_H }}>
-            {timing.segments.map((s) =>
-              s.end > s.start ? (
-                <div
-                  key={s.pos}
-                  className={
-                    'tl-seg t-' +
-                    s.kind +
-                    (speechDrag?.pos === s.pos ? ' dragging' : '') +
-                    (selSeg?.pos === s.pos && selSeg.kind === s.kind ? ' selected' : '') +
-                    (s.kind === 'paragraph' && editor?.state.doc.nodeAt(s.pos)?.attrs.seconds ? ' custom' : '')
-                  }
-                  style={{
-                    left: s.start * pps,
-                    width: Math.max(2, (s.end - s.start) * pps),
-                    transform: speechDrag?.pos === s.pos ? `translateX(${speechDrag.dx * pps}px)` : undefined
-                  }}
-                  onDoubleClick={() => TIMED_PAUSES.includes(s.kind) && setEditingPause(s.pos)}
-                  title={
-                    TIMED_PAUSES.includes(s.kind)
-                      ? `${s.label}\n\nClique: vai pro texto · Duplo clique: escrever anotação · Borda: duração`
-                      : `${s.label}\n\nArraste: mover (o vão vira pausa) ou reordenar · Borda: ritmo da fala (duplo clique volta ao automático)`
-                  }
-                  onContextMenu={(e) => {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    setSelSeg({ pos: s.pos, kind: s.kind })
-                    setSelected(null)
-                    setTlMenu({ x: e.clientX, y: e.clientY, seg: { pos: s.pos, kind: s.kind } })
-                  }}
-                  onPointerDown={(e) => {
-                    if (e.button !== 0) return
-                    e.stopPropagation()
-                    setSelSeg({ pos: s.pos, kind: s.kind })
-                    setSelected(null)
-                    if (TIMED_PAUSES.includes(s.kind)) {
-                      drag.current = { mode: 'pauseMove', pos: s.pos, x0: e.clientX, seg: s, moved: false }
-                      return
-                    }
-                    drag.current = { mode: 'speechMove', seg: s, x0: e.clientX, moved: false }
-                  }}
-                >
-                  {editingPause === s.pos ? (
-                    <input
-                      className="tl-seg-input"
-                      autoFocus
-                      defaultValue={s.label === 'pausa' || s.label === 'sobe som' ? '' : s.label}
-                      placeholder="anotação da pausa…"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => {
-                        e.stopPropagation()
-                        if (e.key === 'Enter') e.currentTarget.blur()
-                        if (e.key === 'Escape') setEditingPause(null)
-                      }}
-                      onBlur={(e) => {
-                        if (editingPause === s.pos) setPauseText(s.pos, e.currentTarget.value)
-                        setEditingPause(null)
-                      }}
-                    />
-                  ) : (
-                    s.label
-                  )}
-                  {s.kind === 'paragraph' && (
-                    <span
-                      className="tl-seg-handle"
-                      title="Arraste pra mudar o ritmo desta fala · duplo clique: volta ao automático"
-                      onPointerDown={(e) => {
-                        e.stopPropagation()
-                        drag.current = { mode: 'speechResize', pos: s.pos, x0: e.clientX, dur0: s.end - s.start }
-                      }}
-                      onDoubleClick={(e) => {
-                        e.stopPropagation()
-                        setSpeechSeconds(s.pos, null)
-                      }}
-                    />
-                  )}
-                  {TIMED_PAUSES.includes(s.kind) && (
-                    <span
-                      className="tl-seg-handle"
-                      title="Arraste pra mudar a duração"
-                      onPointerDown={(e) => {
-                        e.stopPropagation()
-                        drag.current = { mode: 'pauseResize', pos: s.pos, x0: e.clientX, dur0: s.end - s.start }
-                      }}
-                    />
-                  )}
-                </div>
-              ) : (
-                <div key={s.pos} className={'tl-marker t-' + s.kind} style={{ left: s.start * pps }} title={s.label} onClick={() => seek(s.start)}>
-                  {s.kind === 'chapter' && <span>{s.label}</span>}
-                </div>
-              )
-            )}
+            {textLane}
           </div>
 
           <div
@@ -1261,7 +1270,7 @@ export function Timeline({
       )}
     </section>
   )
-}
+})
 
 // ---------- clipe ----------
 interface ClipViewProps {

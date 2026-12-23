@@ -3,7 +3,6 @@ import { join, dirname } from 'path'
 import { promises as fs, existsSync } from 'fs'
 import { spawn, execFile } from 'child_process'
 import { randomUUID } from 'crypto'
-import Anthropic from '@anthropic-ai/sdk'
 import { loadSettings, saveSettings, type AiSettings } from './settings'
 import { chargeAnthropic, chargeOpenAI, initAiMeter, metered } from './aiMeter'
 import { claudeModelLabel, motionModelFor } from '../shared/claudeModels'
@@ -199,9 +198,15 @@ async function textCodex(s: AiSettings, job: TextJob) {
   return r.text
 }
 
+/** o SDK só é carregado no primeiro pedido pela API (pesava na abertura do app de quem nem usa) */
+async function anthropicClient(apiKey: string) {
+  const { default: Anthropic } = await import('@anthropic-ai/sdk')
+  return new Anthropic({ apiKey })
+}
+
 async function textAnthropic(s: AiSettings, job: TextJob) {
   if (!s.anthropicKey) throw new Error('Coloque a chave da API da Anthropic em Configurações → IA.')
-  const client = new Anthropic({ apiKey: s.anthropicKey })
+  const client = await anthropicClient(s.anthropicKey)
   const res = await client.beta.messages.create({
     model: s.anthropicModel || DEFAULT_MODELS.anthropic,
     max_tokens: 16000,
@@ -532,7 +537,7 @@ async function motionCodex(s: AiSettings, job: MotionTrainJob, signal?: AbortSig
 
 async function motionAnthropic(s: AiSettings, job: MotionTrainJob, signal?: AbortSignal) {
   if (!s.anthropicKey) throw new Error('Coloque a chave da API da Anthropic em Configurações → IA.')
-  const client = new Anthropic({ apiKey: s.anthropicKey })
+  const client = await anthropicClient(s.anthropicKey)
   const imgs = await Promise.all(
     job.images.slice(0, 100).map(async (p) => ({
       type: 'image' as const,

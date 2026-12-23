@@ -10,6 +10,7 @@ import { loadSettings, saveSettings } from './settings'
 import { cleanAudio } from './denoise'
 import { eqFfmpeg, type MontageEq } from '../shared/eq'
 import { logTime } from './log'
+import { pooled } from './fsx'
 
 /**
  * Workspace Render: o Typos compila a timeline de montagem aqui no PC com o ffmpeg (sem IA):
@@ -278,11 +279,10 @@ async function start(sender: WebContents, job: RenderJob) {
   const stepOf = (p: RenderPartIn) => plan.find((x) => x.id === p.id)!
   // uma parte está pronta se o arquivo do conteúdo dela existe e está inteiro (ele só ganha esse nome
   // depois que o ffmpeg termina); o vídeo final, se foi feito com exatamente estas partes
-  const checked = new Map<string, boolean>()
-  for (const st of plan.slice(0, -1)) {
-    if (!checked.has(st.file)) checked.set(st.file, await finished(out, st))
-    st.done = checked.get(st.file)!
-  }
+  const steps = [...new Map(plan.slice(0, -1).map((st) => [st.file, st])).values()]
+  const whole = await pooled(steps, 4, (st) => finished(out, st))
+  const checked = new Map(steps.map((st, i) => [st.file, whole[i]]))
+  for (const st of plan.slice(0, -1)) st.done = checked.get(st.file)!
   {
     const fin = plan[plan.length - 1]
     const prev = old?.steps.find((p) => p.id === 'final')

@@ -34,6 +34,8 @@ function widget(t: number) {
 export function setTimestamps(editor: Editor | null, enabled: boolean, starts: number[]) {
   if (!editor || editor.isDestroyed) return
   const { state, view } = editor
+  // desligado e continua desligado: não gasta uma transação do editor a cada tecla
+  if (!enabled && !key.getState(state)?.enabled) return
   const decos: Decoration[] = []
   if (enabled) {
     let i = 0

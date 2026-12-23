@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, readdir, writeFile, mkdir } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { jsonEsc, listFiles, readJson, safeName, serial, writeAtomic, writeJson } from '../fsx'
+import { jsonEsc, listFiles, readJson, safeName, serial, writeAtomic, writeJson, pooled } from '../fsx'
 
 let dir = ''
 beforeEach(async () => {
@@ -103,5 +103,21 @@ describe('nomes', () => {
   })
   it('jsonEsc escapa como dentro de um JSON', () => {
     expect(jsonEsc('C:\\a\\"b"')).toBe('C:\\\\a\\\\\\"b\\"')
+  })
+})
+
+describe('pooled', () => {
+  it('respeita o limite de tarefas ao mesmo tempo e devolve na ordem', async () => {
+    let now = 0
+    let max = 0
+    const out = await pooled([30, 5, 20, 1, 10], 2, async (ms, i) => {
+      max = Math.max(max, ++now)
+      await new Promise((r) => setTimeout(r, ms))
+      now--
+      return i
+    })
+    expect(out).toEqual([0, 1, 2, 3, 4])
+    expect(max).toBe(2)
+    expect(await pooled([], 4, async () => 1)).toEqual([])
   })
 })

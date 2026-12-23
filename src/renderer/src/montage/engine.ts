@@ -1,6 +1,7 @@
 import { LiveAudio } from '../audio'
+import { Holding } from '../audioCache'
 import { EQ_BANDS, EQ_Q, flatEq, normEq, type MontageEq } from '../../../shared/eq'
-import { api, audioPath, clipEndT, dbToGain, fileUrl, type FadeCurve, type MontageClip, type MontageData, type MontageMedia } from '../lib'
+import { api, audioPath, clipEndT, dbToGain, type FadeCurve, type MontageClip, type MontageData, type MontageMedia } from '../lib'
 
 export const PEAKS_PER_SEC = 100
 
@@ -156,6 +157,7 @@ export class MontageEngine {
     this.master = chain[0]
     this.applyEq()
   })
+  private held = new Holding()
   private loading = new Map<string, Promise<LoadedAudio | null>>()
   private ready = new Map<string, LoadedAudio>()
   /** a versão da prévia que cada mídia quer agora (arquivo + limpeza) */
@@ -206,8 +208,7 @@ export class MontageEngine {
         if (typeof src !== 'string') throw new Error(src.error)
         const proxy = await api.proxyAudio(src)
         if (typeof proxy !== 'string') throw new Error(proxy.error)
-        const res = await fetch(fileUrl(proxy))
-        const buffer = await this.audio.get().decodeAudioData(await res.arrayBuffer())
+        const buffer = await this.held.take(proxy, this.audio.get().sampleRate)
         return { buffer, peaks: computePeaks(buffer) }
       })()
       this.loading.set(key, p)
@@ -309,6 +310,7 @@ export class MontageEngine {
     this.stopNodes()
     this.playing = false
     this.audio.close()
+    this.held.release()
   }
 }
 

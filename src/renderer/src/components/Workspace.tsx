@@ -34,6 +34,7 @@ import { sliceToMarkup, markupToSlice } from '../editor/markup'
 import { syncSpokenText } from '../editor/syncSpoken'
 import { SpellCheck, misspelledAt, setSpellLanguage, spellSuggestions, acceptWord } from '../editor/spell'
 import { Timeline } from './Timeline'
+import { Hold, useSettled } from './Hold'
 import {
   api,
   absPath,
@@ -41,6 +42,7 @@ import {
   blockLabel,
   buildTiming,
   computeStats,
+  docBlocks,
   dbToGain,
   formatLang,
   speechLangOf,
@@ -190,6 +192,8 @@ export function Workspace({ dir, data, draft, onSavedAs, notice, formats, onForm
     return r.data
   })
   const [montageVisited, setMontageVisited] = useState(false)
+  /** a montagem depois que param de mexer nela: é o que as telas escondidas (Render, Clipes) acompanham */
+  const stillMontage = useSettled(montage, 400)
   // Criar Clipes: some até ser ativado pelo botão da Montagem
   const [shorts, setShorts] = useState<ShortsData | undefined>(data.shorts)
   const [shortsSetup, setShortsSetup] = useState(false)
@@ -205,9 +209,14 @@ export function Workspace({ dir, data, draft, onSavedAs, notice, formats, onForm
     (id: string, p: Partial<ShortClip>) => setShorts((s) => (s ? { ...s, items: s.items.map((x) => (x.id === id ? { ...x, ...p } : x)) } : s)),
     []
   )
-  // áudio da Montagem tocando junto na timeline do roteiro (pelas prévias do ffmpeg)
+  const [mode, setMode] = useState<'script' | 'montage' | 'style' | 'render' | 'clips' | 'youtube'>('script')
+  // áudio da Montagem tocando junto na timeline do roteiro (pelas prévias do ffmpeg). Só o roteiro usa: com
+  // outra tela na frente ele espera, senão cada passo de um arrasto na Montagem refaria tudo aqui atrás
   const [voice, setVoice] = useState<Clip[]>([])
+  const voiceOf = useRef<unknown[]>([])
   useEffect(() => {
+    const from = [montage.clips, montage.media, montage.tracks]
+    if (mode !== 'script' || from.every((x, i) => x === voiceOf.current[i])) return
     let alive = true
     const muted = new Set(montage.tracks.filter((t) => t.muted).map((t) => t.id))
     const used = montage.clips.filter((c) => !muted.has(c.track))
@@ -221,6 +230,7 @@ export function Workspace({ dir, data, draft, onSavedAs, notice, formats, onForm
         if (typeof p === 'string') proxies.set(id, p)
       }
       if (!alive) return
+      voiceOf.current = from
       setVoice(
         used
           .filter((c) => proxies.has(c.media))
@@ -250,19 +260,21 @@ export function Workspace({ dir, data, draft, onSavedAs, notice, formats, onForm
     return () => {
       alive = false
     }
-  }, [montage.clips, montage.media, montage.tracks])
+  }, [mode, montage.clips, montage.media, montage.tracks])
   // Trilha ao lado do texto: música/SFX da timeline + áudio da Montagem que não é a narração
   const trackClips = useMemo(() => {
     const narration = new Set(montage.clips.filter((c) => c.block !== undefined).map((c) => 'voice-' + c.id))
     const narrBins = new Set(montage.bins.filter((b) => b.role === 'narration').map((b) => b.id))
     const media = new Map(montage.media.map((m) => [m.id, m]))
+    const byVoice = new Map(montage.clips.map((c) => ['voice-' + c.id, c]))
+    const audio = new Set(montage.tracks.filter((t) => t.kind === 'audio').map((t) => t.id))
     const extra = voice
       .filter((v) => !narration.has(v.id))
       .filter((v) => {
-        const c = montage.clips.find((x) => 'voice-' + x.id === v.id)
+        const c = byVoice.get(v.id)
         const m = c && media.get(c.media)
         // gravação/narração solta também não entra (a fala já é o texto)
-        return !!m && !narrBins.has(m.bin) && montage.tracks.find((t) => t.id === c!.track)?.kind === 'audio'
+        return !!m && !narrBins.has(m.bin) && audio.has(c!.track)
       })
     return [...clips, ...extra]
   }, [clips, voice, montage.clips, montage.bins, montage.media, montage.tracks])
@@ -292,7 +304,6 @@ export function Workspace({ dir, data, draft, onSavedAs, notice, formats, onForm
   }, [dir, draft])
   const [spell, setSpell] = useState<{ word: string; from: number; to: number; suggestions: string[] | null } | null>(null)
 
-  const [mode, setMode] = useState<'script' | 'montage' | 'style' | 'render' | 'clips' | 'youtube'>('script')
   const [styleVisited, setStyleVisited] = useState(false)
   const [renderVisited, setRenderVisited] = useState(false)
   // YouTube: liga/desliga nas Configurações (vale pro app todo); o que foi escrito fica no projeto mesmo desligado
@@ -1343,45 +1354,51 @@ export function Workspace({ dir, data, draft, onSavedAs, notice, formats, onForm
 
       {youtubeVisited && youtubeOn && (
         <div className="montage-layer" style={mode === 'youtube' ? undefined : { display: 'none' }}>
-          <YoutubeStudio active={mode === 'youtube'} dir={dir} projectTitle={title} page={youtube} onChange={setYoutube} />
+          <Hold active={mode === 'youtube'} deps={[dir, title, youtube]}>
+            <YoutubeStudio active={mode === 'youtube'} dir={dir} projectTitle={title} page={youtube} onChange={setYoutube} />
+          </Hold>
         </div>
       )}
       {renderVisited && (
         <div className="montage-layer" style={mode === 'render' ? undefined : { display: 'none' }}>
-          <RenderStudio
-            active={mode === 'render'}
-            dir={dir}
-            title={title}
-            format={format}
-            shortsFormat={clipsFormat}
-            montage={montage}
-            save={save}
-            shorts={shorts}
-            patchShort={patchShort}
-            render={renderSettings}
-            onRender={setRenderSettings}
-          />
+          <Hold active={mode === 'render'} deps={[dir, title, format, clipsFormat, stillMontage, save, shorts, renderSettings]}>
+            <RenderStudio
+              active={mode === 'render'}
+              dir={dir}
+              title={title}
+              format={format}
+              shortsFormat={clipsFormat}
+              montage={mode === 'render' ? montage : stillMontage}
+              save={save}
+              shorts={shorts}
+              patchShort={patchShort}
+              render={renderSettings}
+              onRender={setRenderSettings}
+            />
+          </Hold>
         </div>
       )}
       {clipsVisited && shorts && (
         <div className="montage-layer" style={mode === 'clips' ? undefined : { display: 'none' }}>
-          <ClipsStudio
-            active={mode === 'clips'}
-            dir={dir}
-            main={montage}
-            shorts={shorts}
-            onChange={setShorts}
-            lang={whisperLang}
-            wpm={wpm}
-            format={clipsFormat}
-            formats={formats}
-            onFormatChange={(f) => onFormatsChange(formats.map((x) => (x.id === f.id ? f : x)))}
-            onAudioSettings={() => setAudioOpen(true)}
-            onApprove={(id, on) => queueRender([shortRenderId(id)], on)}
-            suggestToken={suggestToken}
-            onSetup={() => setShortsSetup(true)}
-            onGoRender={() => goMode('render')}
-          />
+          <Hold active={mode === 'clips'} deps={[dir, stillMontage, shorts, whisperLang, wpm, clipsFormat, formats, onFormatsChange, suggestToken]}>
+            <ClipsStudio
+              active={mode === 'clips'}
+              dir={dir}
+              main={mode === 'clips' ? montage : stillMontage}
+              shorts={shorts}
+              onChange={setShorts}
+              lang={whisperLang}
+              wpm={wpm}
+              format={clipsFormat}
+              formats={formats}
+              onFormatChange={(f) => onFormatsChange(formats.map((x) => (x.id === f.id ? f : x)))}
+              onAudioSettings={() => setAudioOpen(true)}
+              onApprove={(id, on) => queueRender([shortRenderId(id)], on)}
+              suggestToken={suggestToken}
+              onSetup={() => setShortsSetup(true)}
+              onGoRender={() => goMode('render')}
+            />
+          </Hold>
         </div>
       )}
       {shortsSetup && (
@@ -1400,36 +1417,34 @@ export function Workspace({ dir, data, draft, onSavedAs, notice, formats, onForm
       )}
       {styleVisited && (
         <div className="montage-layer" style={mode === 'style' ? undefined : { display: 'none' }}>
-          <StyleStudio active={mode === 'style'} formats={formats} activeId={formatId} onChange={onFormatsChange} onSelect={setFormatId} />
+          <Hold active={mode === 'style'} deps={[formats, formatId, onFormatsChange]}>
+            <StyleStudio active={mode === 'style'} formats={formats} activeId={formatId} onChange={onFormatsChange} onSelect={setFormatId} />
+          </Hold>
         </div>
       )}
       {montageVisited && (
         <div className="montage-layer" style={mode === 'montage' ? undefined : { display: 'none' }}>
-          <Montage
-            active={mode === 'montage'}
-            data={montage}
-            onChange={setMontage}
-            onSyncScript={syncFromMontage}
-            onQueueRender={queueMainRender}
-            usedElsewhere={() => new Set((metaRef.current.shorts?.items ?? []).flatMap((x) => pathsUsed(x.montage)))}
-            otherTimelines={() => (metaRef.current.shorts?.items ?? []).map((x) => x.montage)}
-            onPrepareClips={() => (shorts?.items.length ? goMode('clips') : setShortsSetup(true))}
-            prepareLabel={shorts?.items.length ? 'Abrir Clipes' : 'Preparar Clipes'}
-            dir={dir}
-            wpm={wpm}
-            onAudioSettings={() => setAudioOpen(true)}
-            format={format}
-            formats={formats}
-            onFormatChange={(f) => onFormatsChange(formats.map((x) => (x.id === f.id ? f : x)))}
-            lang={whisperLang}
-            getBlocks={() => {
-              const out: { index: number; type: string; text: string; seconds?: number }[] = []
-              editorRef.current?.state.doc.forEach((n, _o, i) =>
-                out.push({ index: i, type: n.type.name, text: n.textContent, seconds: Number(n.attrs.seconds) || undefined })
-              )
-              return out
-            }}
-          />
+          <Hold active={mode === 'montage'} deps={[dir, montage, shorts, whisperLang, wpm, format, formats, onFormatsChange]}>
+            <Montage
+              active={mode === 'montage'}
+              data={montage}
+              onChange={setMontage}
+              onSyncScript={syncFromMontage}
+              onQueueRender={queueMainRender}
+              usedElsewhere={() => new Set((metaRef.current.shorts?.items ?? []).flatMap((x) => pathsUsed(x.montage)))}
+              otherTimelines={() => (metaRef.current.shorts?.items ?? []).map((x) => x.montage)}
+              onPrepareClips={() => (shorts?.items.length ? goMode('clips') : setShortsSetup(true))}
+              prepareLabel={shorts?.items.length ? 'Abrir Clipes' : 'Preparar Clipes'}
+              dir={dir}
+              wpm={wpm}
+              onAudioSettings={() => setAudioOpen(true)}
+              format={format}
+              formats={formats}
+              onFormatChange={(f) => onFormatsChange(formats.map((x) => (x.id === f.id ? f : x)))}
+              lang={whisperLang}
+              getBlocks={() => (editorRef.current ? docBlocks(editorRef.current.state.doc) : [])}
+            />
+          </Hold>
         </div>
       )}
 
@@ -1491,8 +1506,10 @@ export function Workspace({ dir, data, draft, onSavedAs, notice, formats, onForm
             scrollEl={scrollEl}
             pageEl={pageEl}
           />
-          {showTrack && timing && <TrackGutter editor={editor} timing={timing} clips={trackClips} assets={assets} />}
-          {showTimes && timing && <TimeGutter editor={editor} timing={timing} />}
+          <Hold active={mode === 'script'} deps={[timing, showTrack, showTimes]}>
+            {showTrack && timing && <TrackGutter editor={editor} timing={timing} clips={trackClips} assets={assets} />}
+            {showTimes && timing && <TimeGutter editor={editor} timing={timing} />}
+          </Hold>
           {/* título do roteiro no topo da página (o mesmo do campo lá em cima) */}
           <input
             className="page-title"
