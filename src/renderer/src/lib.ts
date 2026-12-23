@@ -281,10 +281,14 @@ export interface MotionStyle {
     /** as pastas estudadas (pra avisar quando mudarem) */
     folders: string[]
   }
+  /** qual Claude treina este estilo: sem valor = Opus 5.6; "" = o de Configurações → IA */
+  trainModel?: string
   /** o que a IA aprendeu: guia do estilo + demo animada */
   learned?: {
     at: string
     provider: string
+    /** o modelo do Claude que treinou (vazio = o padrão da conexão) */
+    model?: string
     guide: string
     demoHtml: string
   }

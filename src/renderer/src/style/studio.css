@@ -526,6 +526,17 @@
   font-size: 11px;
   opacity: 0.85;
 }
+.st-train-model {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  opacity: 0.9;
+}
+.st-train-model select {
+  flex: 1;
+  min-width: 0;
+}
 .st-error {
   font-size: 12px;
   color: #ff8a8a;

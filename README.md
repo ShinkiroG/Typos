@@ -51,7 +51,10 @@ Na Montagem, **Preparar Clipes** pergunta o tempo mínimo, ideal e máximo dos r
 ### Claude
 O botão **Claude** salva e copia um pedido pronto. É só colar no Claude, que ele lê o `roteiro.md` e os anexos. Recortes feitos pelo Claude vão em `assets/recortes/` e aparecem no app ao lado da imagem original.
 
-**Modelo do motion**: em Configurações → IA, "Motion dos blocos de instrução" escolhe qual Claude faz o motion (Fable 5.2, Fable 5.1, Opus 5.5, Opus 5 ou Sonnet 5.5). Cada bloco pode trocar no seletor **Modelo**, ao lado de "Ao gerar"; "Padrão" usa o das Configurações. Vale pro Claude Code (o seu plano precisa incluir o modelo) e pra chave da Anthropic.
+**Modelo do motion**: em Configurações → IA, "Motion dos blocos de instrução" escolhe qual Claude faz o motion (Fable 5.2, Fable 5.1, Opus 5.6, Opus 5.5, Opus 5, Sonnet 5.6 ou Sonnet 5.5). Cada bloco pode trocar no seletor **Modelo**, ao lado de "Ao gerar"; "Padrão" usa o das Configurações. Vale pro Claude Code (o seu plano precisa incluir o modelo) e pra chave da Anthropic.
+
+### Treinar um estilo de vídeo (Estilo)
+No workspace **Estilo**, embaixo do botão **Enviar treino pro Claude**, o seletor **Treinar com** escolhe qual Claude estuda as referências e gera o guia e a demo do estilo. Estilo que ainda não escolheu treina com o **Opus 5.6**; "Padrão" usa o modelo de Configurações → IA. A escolha fica salva no estilo, e o guia aprendido mostra qual modelo treinou. Pra treinar de novo com outro modelo, troque no seletor e clique em **Treinar de novo**. Vale pro Claude Code (o seu plano precisa incluir o modelo) e pra chave da Anthropic.
 
 ### Efeitos globais (Estilo)
 No workspace **Estilo**, a seção **Efeitos globais** tem sliders de **Camera shake** (com velocidade e rotação) e **Grão**. O Typos aplica esses efeitos por cima de todo motion em HTML, na prévia e no clipe final, com a mesma intensidade no vídeo inteiro, e a prévia do estilo mostra o efeito mudando enquanto você arrasta. O Claude é avisado pra não fazer o mesmo efeito no HTML. Clipes já gravados pegam o valor novo quando forem gravados de novo.
