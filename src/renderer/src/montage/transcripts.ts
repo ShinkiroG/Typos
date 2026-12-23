@@ -98,7 +98,7 @@ export const watchJobs = (f: () => void) => subscribe(f)
 
 
 /**
- * Arquivos com fala de uma timeline: cortes com som em faixas ligadas e armadas pra escuta, menos os da pasta SFX.
+ * Arquivos com fala de uma timeline: cortes com som em faixas ligadas e armadas pra escuta, menos os das pastas SFX e Música.
  * É o que o corte automático, os blocos e o Criar Clipes vão precisar transcrever.
  */
 export function speechFiles(d: MontageData): { path: string; name: string }[] {
@@ -108,7 +108,7 @@ export function speechFiles(d: MontageData): { path: string; name: string }[] {
   const out = new Map<string, string>()
   for (const c of d.clips) {
     const m = media.get(c.media)
-    if (!m?.hasAudio || muted.has(c.track) || c.audioOff || roleOf(m.bin) === 'sfx') continue
+    if (!m?.hasAudio || muted.has(c.track) || c.audioOff || roleOf(m.bin) === 'sfx' || roleOf(m.bin) === 'music') continue
     out.set(m.path, m.name || baseName(m.path))
   }
   return [...out].map(([path, name]) => ({ path, name }))

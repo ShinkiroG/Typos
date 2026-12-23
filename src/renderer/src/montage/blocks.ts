@@ -575,7 +575,7 @@ export const MAX_RAW_IMAGES = 8
 const roleWants = (role: string | undefined, kind: MediaKind) => role === 'raw' || ((role === 'sfx' || role === 'music') && kind === 'audio')
 
 /**
- * O Material bruto do projeto (imagens, vídeos e sons, inclusive das pastas vinculadas do PC) e os sons da pasta SFX.
+ * O Material bruto do projeto (imagens, vídeos e sons, inclusive das pastas vinculadas do PC) e os sons das pastas SFX e Música.
  * Primeiro o que já foi importado na Montagem; depois as pastas vinculadas, as ⭐ antes. Por último as pastas
  * do estilo (Material bruto, SFX e Música), que valem pra todo roteiro com esse estilo.
  */
@@ -601,7 +601,7 @@ export async function rawFiles(data: MontageData, format?: Format): Promise<RawF
     if (m.motionHtml || m.motionBlock || !wanted(m.bin, m.kind)) continue
     add({ path: m.path, rel: [...chain(m.bin).map((x) => x.name), m.name].join('/'), kind: m.kind, duration: m.duration, bin: m.bin })
   }
-  const links = data.bins.filter((x) => x.linked && (roleOf(x.id) === 'raw' || roleOf(x.id) === 'sfx')).sort((a, z) => Number(!!z.star) - Number(!!a.star))
+  const links = data.bins.filter((x) => x.linked && (roleOf(x.id) === 'raw' || roleOf(x.id) === 'sfx' || roleOf(x.id) === 'music')).sort((a, z) => Number(!!z.star) - Number(!!a.star))
   for (const x of links) {
     if (out.length >= MAX_RAW) break
     const list = await api.scanFolder(x.linked!).catch(() => ({ error: '' }))
@@ -617,8 +617,8 @@ export async function rawFiles(data: MontageData, format?: Format): Promise<RawF
     if (out.length - project >= MAX_STYLE_RAW) break
     const list = await api.scanFolder(x.path).catch(() => ({ error: '' }))
     if ('error' in list) continue
-    // ao aprovar, o som vira mídia na categoria da Montagem que combina (SFX ou Material bruto)
-    const bin = data.bins.find((y) => !y.parent && y.role === (x.role === 'sfx' ? 'sfx' : 'raw'))?.id ?? ''
+    // ao aprovar, o som vira mídia na categoria da Montagem que combina (SFX, Música ou Material bruto)
+    const bin = (data.bins.find((y) => !y.parent && y.role === x.role) ?? data.bins.find((y) => !y.parent && y.role === 'raw'))?.id ?? ''
     const folder = x.path.split(/[\\/]/).filter(Boolean).pop() ?? 'pasta'
     const room = MAX_STYLE_RAW - (out.length - project)
     for (const f of list.filter((f) => roleWants(x.role, f.kind)).slice(0, Math.min(MAX_RAW_PER_LINK, room)))

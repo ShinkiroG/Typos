@@ -1830,9 +1830,13 @@ export function Montage({
     return () => window.removeEventListener('mousedown', close)
   }, [areaMenu])
 
-  // projetos antigos ganham a categoria SFX
+  // projetos antigos ganham as categorias SFX e Música
   useEffect(() => {
-    if (!data.bins.some((b) => b.role === 'sfx' && !b.parent)) change({ ...data, bins: [...data.bins, { id: 'sfx', name: 'SFX', role: 'sfx' }] })
+    const add: MontageBin[] = []
+    const used = new Set(data.bins.map((b) => b.id))
+    for (const [role, name] of [['sfx', 'SFX'], ['music', 'Música']] as const)
+      if (!data.bins.some((b) => b.role === role && !b.parent)) add.push({ id: used.has(role) ? uid() : role, name, role })
+    if (add.length) change({ ...data, bins: [...data.bins, ...add] })
   }, [])
 
   const toggleStar = (id: string) => change({ ...dataRef.current, bins: dataRef.current.bins.map((b) => (b.id === id ? { ...b, star: !b.star } : b)) })
@@ -1935,7 +1939,7 @@ export function Montage({
               }}
               onDragOver={accepts}
               onDrop={(e) => dropOn(e, b.id)}
-              title={b.role === 'narration' ? 'Áudios e vídeos de narração: vão pro corte automático' : b.role === 'raw' ? 'Todo o material além da voz' : 'Duplo clique renomeia'}
+              title={b.role === 'narration' ? 'Áudios e vídeos de narração: vão pro corte automático' : b.role === 'raw' ? 'Todo o material além da voz' : b.role === 'sfx' ? 'Efeitos sonoros' : b.role === 'music' ? 'Músicas e trilhas do vídeo' : 'Duplo clique renomeia'}
             >
               {b.name}
               <small>{countIn(b.id)}</small>
@@ -3496,8 +3500,8 @@ function ClipInspector({
   )
 }
 
-const ROLE_LABEL: Record<string, string> = { narration: 'narração (corte automático)', raw: 'material bruto', sfx: 'efeitos sonoros', custom: 'categoria' }
-const ROLE_COLOR: Record<string, string> = { narration: '#4fe0c4', raw: '#f7b955', sfx: '#22d3ee', custom: '#a26bff' }
+const ROLE_LABEL: Record<string, string> = { narration: 'narração (corte automático)', raw: 'material bruto', sfx: 'efeitos sonoros', music: 'música', custom: 'categoria' }
+const ROLE_COLOR: Record<string, string> = { narration: '#4fe0c4', raw: '#f7b955', sfx: '#22d3ee', music: '#f5c542', custom: '#a26bff' }
 
 /** Categorias (as abas do topo da mídia): quantas, nome, cor e ordem. */
 function CategoriesModal({ data, onClose, onSave }: { data: MontageData; onClose: () => void; onSave: (bins: MontageBin[], media: MontageMedia[]) => void }) {
