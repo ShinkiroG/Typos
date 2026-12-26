@@ -138,7 +138,7 @@ const even = (n: number) => Math.max(16, Math.round(n / 2) * 2)
  * O "palco" de um motion: o HTML com o relógio virtual gravado na pasta de trabalho (junto dos arquivos
  * que ele usa pelo nome) e uma janela invisível, sem internet, do tamanho do vídeo.
  */
-async function openStage(o: { out: string; tag: string; html: string; fx?: GlobalFx; files: { src: string; name: string }[]; width: number; height: number; zoom: number }) {
+async function openStage(o: { out: string; tag: string; html: string; fx?: GlobalFx; files: { src: string; name: string }[]; width: number; height: number; zoom: number; scale?: number }) {
   for (const f of o.files) await fs.copyFile(f.src, join(o.out, safeName(f.name))).catch(() => null)
   const playPath = join(o.out, `_${o.tag}-${Math.random().toString(36).slice(2, 8)}.html`)
   await fs.writeFile(playPath, withClock(o.html, o.fx), 'utf8')
@@ -152,7 +152,7 @@ async function openStage(o: { out: string; tag: string; html: string; fx?: Globa
     useContentSize: true,
     frame: false,
     enableLargerThanScreen: true,
-    webPreferences: { offscreen: true, session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, zoomFactor: o.zoom }
+    webPreferences: { offscreen: o.scale && o.scale > 1 ? { deviceScaleFactor: o.scale } : true, session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, zoomFactor: o.zoom }
   })
   win.setContentSize(o.width, o.height)
   win.webContents.setFrameRate(CAPTURE_HZ)
@@ -219,6 +219,12 @@ export interface HtmlVideoJob {
   cancelled?: () => boolean
 }
 
+/** quantos pixels por ponto a página desenha: 1 até Full HD; acima disso (4K), o necessário pra janela caber em Full HD */
+export function captureScale(w: number, h: number) {
+  const k = Math.min(w, h) / 1080
+  return k > 1.01 ? k : 1
+}
+
 /** toca o HTML com o relógio virtual numa janela invisível e grava quadro a quadro num MP4 (com o áudio, se tiver) */
 export async function htmlToVideo(job: HtmlVideoJob) {
   const ff = await findFfmpeg()
@@ -227,15 +233,20 @@ export async function htmlToVideo(job: HtmlVideoJob) {
   const W = even(job.width)
   const H = even(job.height)
   const sub = blurSubs(job.blur)
-  let zoom = job.zoom && job.zoom > 0 ? job.zoom : 1
-  const stage = await openStage({ out, tag: 'tocar', html: job.html, fx: job.fx, files: job.files, width: W, height: H, zoom })
+  // acima de Full HD (4K) a janela fica no tamanho Full HD e a página desenha com mais pixels por ponto
+  // (deviceScaleFactor): o quadro sai na resolução cheia e nítido, sem depender do tamanho do monitor
+  const scale = captureScale(W, H)
+  const winW = Math.round(W / scale)
+  const winH = Math.round(H / scale)
+  let zoom = (job.zoom && job.zoom > 0 ? job.zoom : 1) / scale
+  const stage = await openStage({ out, tag: 'tocar', html: job.html, fx: job.fx, files: job.files, width: winW, height: winH, zoom, scale })
   const win = stage.win
   // o Windows não deixa a janela passar do tamanho da tela (ex.: 1080×1920 num monitor de 1080 de altura):
   // se encolheu, grava menor na MESMA proporção (zoom junto) e o ffmpeg amplia, em vez de esticar o quadro
   const [cw, ch] = win.getContentSize()
-  if (cw < W - 1 || ch < H - 1) {
-    const f = Math.min(cw / W, ch / H)
-    win.setContentSize(Math.max(16, Math.floor(W * f)), Math.max(16, Math.floor(H * f)))
+  if (cw < winW - 1 || ch < winH - 1) {
+    const f = Math.min(cw / winW, ch / winH)
+    win.setContentSize(Math.max(16, Math.floor(winW * f)), Math.max(16, Math.floor(winH * f)))
     zoom *= f
   }
   let lastImg: NativeImage | null = null
@@ -555,13 +566,14 @@ export function initMotionPreview() {
     for (const [k, j] of jobs) if (!block || k === block) j.cancel = true
   })
   /** encoder do clipe de motion: lê/troca e diz se a GPU (NVENC) está disponível neste PC */
-  ipcMain.handle('motion:encoder', async (_e, set?: 'cpu' | 'gpu' | { mode?: 'cpu' | 'gpu'; fps?: number; blur?: number }) => {
+  ipcMain.handle('motion:encoder', async (_e, set?: 'cpu' | 'gpu' | { mode?: 'cpu' | 'gpu'; fps?: number; blur?: number; res?: number }) => {
     const o = typeof set === 'string' ? { mode: set } : (set ?? {})
     const patch: Parameters<typeof saveSettings>[0] = {}
     if (o.mode === 'cpu' || o.mode === 'gpu') patch.motionEncoder = o.mode
     if (o.fps === 30 || o.fps === 60) patch.motionFps = o.fps
     if (o.blur === 0 || o.blur === 4 || o.blur === 8) patch.motionBlur = o.blur
+    if (o.res === 1080 || o.res === 2160) patch.motionRes = o.res
     const s = Object.keys(patch).length ? await saveSettings(patch) : await loadSettings()
-    return { mode: s.motionEncoder ?? 'cpu', gpu: await hasNvenc(), fps: s.motionFps ?? 30, blur: s.motionBlur ?? 0 }
+    return { mode: s.motionEncoder ?? 'cpu', gpu: await hasNvenc(), fps: s.motionFps ?? 30, blur: s.motionBlur ?? 0, res: s.motionRes ?? 1080 }
   })
 }

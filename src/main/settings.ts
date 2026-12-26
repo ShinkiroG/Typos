@@ -44,6 +44,8 @@ export interface AppSettings {
   motionFps?: 30 | 60
   /** motion blur do clipe de motion em HTML: quantos subquadros misturar por quadro (0 = desligado) */
   motionBlur?: 0 | 4 | 8
+  /** resolução do clipe de motion aprovado: lado menor em 1080 (Full HD, padrão) ou 2160 (4K) */
+  motionRes?: 1080 | 2160
   /** render da timeline (partes e letterings): 'gpu' (NVENC, padrão quando a placa existe) ou 'cpu' (x264) */
   renderEncoder?: 'cpu' | 'gpu'
   /** caminho manual do AfterFX.exe (motion no After Effects); vazio = procura sozinho */

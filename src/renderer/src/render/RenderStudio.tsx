@@ -109,11 +109,12 @@ export function RenderStudio({ active, dir, title, format, shortsFormat, montage
     const k = 1080 / Math.min(baseW, baseH)
     return [even(baseW * k), even(baseH * k)]
   })()
+  const uhd = [fullHd[0] * 2, fullHd[1] * 2]
   const fromSec = (() => {
     const m = quality.from.trim().match(/^(?:(\d+):)?(\d+(?:[.,]\d+)?)$/)
     return m ? Number(m[1] ?? 0) * 60 + Number(m[2].replace(',', '.')) : 0
   })()
-  const [outW, outH] = quality.pct === -1 ? fullHd : [even((baseW * quality.pct) / 100), even((baseH * quality.pct) / 100)]
+  const [outW, outH] = quality.pct === -1 ? fullHd : quality.pct === -2 ? uhd : [even((baseW * quality.pct) / 100), even((baseH * quality.pct) / 100)]
 
   // ---------- o plano: o que está na timeline, em partes ----------
   const plan = useMemo(
@@ -259,7 +260,7 @@ export function RenderStudio({ active, dir, title, format, shortsFormat, montage
   /** resolução do recorte: a mesma qualidade escolhida, na proporção dele */
   const shortSize = (aspect: string, pct: number) => {
     const [w, h] = (RESOLUTIONS[aspect] ?? '1080×1920').split('×').map(Number)
-    return pct === -1 ? [even(w), even(h)] : [even((w * pct) / 100), even((h * pct) / 100)]
+    return pct === -1 ? [even(w), even(h)] : pct === -2 ? [even(w * 2), even(h * 2)] : [even((w * pct) / 100), even((h * pct) / 100)]
   }
 
   const specFor = (id: RenderItemId, fresh?: boolean) => {
@@ -584,14 +585,14 @@ export function RenderStudio({ active, dir, title, format, shortsFormat, montage
             <h3>Qualidade</h3>
             <div className="rn-res">
               {outW}×{outH}
-              <small>{quality.pct === -1 ? 'Full HD' : `${quality.pct}% de ${baseW}×${baseH}`}</small>
+              <small>{quality.pct === -1 ? 'Full HD' : quality.pct === -2 ? '4K' : `${quality.pct}% de ${baseW}×${baseH}`}</small>
             </div>
             <input
               type="range"
               min={25}
               max={100}
               step={5}
-              value={quality.pct === -1 ? 100 : quality.pct}
+              value={quality.pct < 0 ? 100 : quality.pct}
               onChange={(e) => setQuality((q) => ({ ...q, pct: Number(e.target.value) }))}
             />
             <div className="rn-chips">
@@ -602,6 +603,13 @@ export function RenderStudio({ active, dir, title, format, shortsFormat, montage
               ))}
               <button className={'rn-chip' + (quality.pct === -1 ? ' on' : '')} onClick={() => setQuality((q) => ({ ...q, pct: -1 }))} title={`${fullHd[0]}×${fullHd[1]}`}>
                 Full HD
+              </button>
+              <button
+                className={'rn-chip' + (quality.pct === -2 ? ' on' : '')}
+                onClick={() => setQuality((q) => ({ ...q, pct: -2 }))}
+                title={`${uhd[0]}×${uhd[1]}. Os clipes de motion saem nítidos em 4K se forem gravados em 4K (ao lado do encoder, no motion).`}
+              >
+                4K
               </button>
             </div>
             <div className="rn-fps">

@@ -741,11 +741,17 @@ export function previewSize(format?: Format) {
   return { w: Math.round((w * k) / 2) * 2, h: Math.round((h * k) / 2) * 2 }
 }
 
-/** tamanho final do vídeo: o formato com o lado menor em 1080 (o mesmo do render em Full HD) */
-export function projectSize(format?: Format) {
+/** tamanho final do vídeo: o formato com o lado menor em 1080 (o mesmo do render em Full HD); 2160 = 4K */
+export function projectSize(format?: Format, short: number = 1080) {
   const [w, h] = (RESOLUTIONS[format?.aspect ?? '16:9'] ?? '1920×1080').split('×').map(Number)
-  const k = 1080 / Math.min(w, h)
+  const k = short / Math.min(w, h)
   return { w: Math.round((w * k) / 2) * 2, h: Math.round((h * k) / 2) * 2 }
+}
+
+/** tamanho em que o clipe aprovado é gravado: o do projeto, em Full HD ou em 4K (escolha ao lado do encoder) */
+export async function clipSize(format?: Format) {
+  const res = await api.motionEncoder().then((e) => e.res ?? 1080, () => 1080)
+  return projectSize(format, res)
 }
 
 export const CLIP_FPS = 30
@@ -1240,7 +1246,7 @@ export async function generatePreview(c: PreviewCtx) {
   const ae = b.engine === 'ae'
   // o HTML é escrito no tamanho do projeto (é nele que o clipe final é gravado) e a prévia é a mesma página
   // reduzida. Ajuste em cima de uma prévia antiga, escrita em 480 px, continua no tamanho dela.
-  const size = ae || !c.adjust ? projectSize(c.format) : (b.preview?.size ?? previewSize(c.format))
+  const size = ae ? await clipSize(c.format) : !c.adjust ? projectSize(c.format) : (b.preview?.size ?? previewSize(c.format))
   // tamanho do vídeo da prévia (e do que só ela usa: vídeo de baixo, quadros das emendas)
   const shot = ae ? size : shotSize(size)
   const zoom = shot.w / size.w
@@ -1586,7 +1592,7 @@ export async function generateClip(c: Omit<PreviewCtx, 'script' | 'lang'>) {
   // After Effects: a prévia já é o clipe na qualidade final
   if (b.preview.engine === 'ae') return b.preview.video
   const files = b.attachments.filter(isImage).map((a, i) => ({ a, name: attachName(a, i) }))
-  const size = projectSize(c.format)
+  const size = await clipSize(c.format)
   // o tamanho em que o HTML foi escrito (prévias antigas: o do próprio vídeo da prévia)
   let small = b.preview.size
   if (!small) {

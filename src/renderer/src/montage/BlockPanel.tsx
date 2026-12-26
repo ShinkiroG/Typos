@@ -494,6 +494,12 @@ export function EncoderPick() {
           <option value={8}>Motion blur fino (8×)</option>
         </select>
       </label>
+      <label title="Resolução do clipe aprovado. 4K grava 4 vezes mais pixels: fica mais nítido e demora mais. Pra sair 4K no vídeo final, escolha 4K também na qualidade do render.">
+        <select value={st.res ?? 1080} onChange={async (e) => setSt(await api.motionEncoder({ res: Number(e.target.value) as 1080 | 2160 }))}>
+          <option value={1080}>Full HD</option>
+          <option value={2160}>4K</option>
+        </select>
+      </label>
       {!st.gpu && <small> (GPU NVIDIA não encontrada pelo ffmpeg)</small>}
     </div>
   )
