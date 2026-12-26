@@ -311,8 +311,8 @@ const api = {
     ipcRenderer.invoke('ae:rerender', job),
   aeCancel: (block?: string) => ipcRenderer.invoke('ae:cancel', block),
   aeOpen: (aep: string): Promise<{ ok: true } | { error: string }> => ipcRenderer.invoke('ae:open', aep),
-  /** como o clipe de motion é gravado: encoder, quadros por segundo e motion blur (subquadros por quadro) */
-  motionEncoder: (set?: 'cpu' | 'gpu' | { mode?: 'cpu' | 'gpu'; fps?: 30 | 60; blur?: 0 | 4 | 8 }): Promise<{ mode: 'cpu' | 'gpu'; gpu: boolean; fps: 30 | 60; blur: 0 | 4 | 8 }> =>
+  /** como o clipe de motion é gravado: encoder, quadros por segundo, motion blur (subquadros por quadro) e resolução (Full HD ou 4K) */
+  motionEncoder: (set?: 'cpu' | 'gpu' | { mode?: 'cpu' | 'gpu'; fps?: 30 | 60; blur?: 0 | 4 | 8; res?: 1080 | 2160 }): Promise<{ mode: 'cpu' | 'gpu'; gpu: boolean; fps: 30 | 60; blur: 0 | 4 | 8; res: 1080 | 2160 }> =>
     ipcRenderer.invoke('motion:encoder', set),
   /** mede o HTML do motion em vários instantes e devolve o que está fora da safe zone / em cima da faixa persistente */
   motionCheckLayout: (job: {
