@@ -1,0 +1,336 @@
+/* O painel do Premiere: a mesma cara do Typos, numa coluna estreita. */
+.pp {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  font-size: 13px;
+}
+.pp-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.pp-tabs button {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.pp-tabs button.on {
+  color: var(--text);
+  background: var(--bg-3);
+}
+.pp-tabs small {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pp-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.pp-page[hidden] {
+  display: none;
+}
+.pp-blocks,
+.pp-settings {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pp-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pp-drag {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border: 1px dashed rgba(111, 125, 255, 0.7);
+  border-radius: 8px;
+  cursor: grab;
+  user-select: none;
+}
+.pp-style {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 150px;
+  color: var(--muted);
+}
+.pp select,
+.pp input[type='number'],
+.pp input[type='password'] {
+  background: var(--bg-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 5px 7px;
+  font: inherit;
+  min-width: 0;
+}
+.pp-style select {
+  flex: 1;
+}
+.pp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 168px;
+  overflow-y: auto;
+  flex: none;
+}
+.pp-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 8px;
+  text-align: left;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font: inherit;
+  cursor: pointer;
+}
+.pp-item.on {
+  border-color: var(--accent);
+  background: var(--bg-3);
+}
+.pp-item b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pp-item span {
+  grid-row: 2;
+  color: var(--muted);
+  font-size: 11px;
+}
+.pp-item em {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  align-self: center;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+}
+.pp-empty {
+  color: var(--muted);
+  line-height: 1.5;
+  padding: 18px 12px;
+  text-align: center;
+}
+.pp-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pp-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.pp-warn,
+.pp-ok,
+.pp-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  line-height: 1.4;
+  user-select: text;
+  background: rgba(247, 185, 85, 0.1);
+  border: 1px solid rgba(247, 185, 85, 0.35);
+}
+.pp-warn svg,
+.pp-ok svg {
+  flex: none;
+  margin-top: 2px;
+}
+.pp-warn span,
+.pp-note span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pp-warn.soft {
+  background: none;
+  color: var(--muted);
+}
+.pp-ok,
+.pp-note {
+  background: rgba(79, 224, 196, 0.08);
+  border-color: rgba(79, 224, 196, 0.3);
+}
+.pp-note {
+  margin: 8px 10px 0;
+  flex: none;
+}
+.pp-note.bad,
+.bad {
+  color: #ff9d9d;
+}
+.pp-note.bad {
+  background: rgba(255, 107, 107, 0.1);
+  border-color: rgba(255, 107, 107, 0.35);
+}
+.pp-ctx {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg-2);
+}
+.pp-ctx-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.pp-ctx-row > span:first-child {
+  font-weight: 600;
+}
+.pp-ctx-row label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.pp-ctx-row input[type='number'] {
+  width: 54px;
+}
+.pp-ctx-row input[type='password'] {
+  flex: 1;
+}
+.pp-ctx small,
+.pp-settings small,
+.pp-import small {
+  color: var(--muted);
+}
+.pp .ai-field,
+.pp .ai-field input {
+  min-width: 0;
+}
+.pp small.bad {
+  color: #ff9d9d;
+}
+.pp-settings section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.pp-settings h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.pp-where {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pp-where > span {
+  font-weight: 600;
+  flex: 1 0 auto;
+}
+.pp-where > small {
+  order: 3;
+  flex: 1 0 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pp-import,
+.pp-import .pp-check {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.pp-import .pp-check {
+  flex-direction: row;
+  align-items: center;
+}
+.pp-import .pp-check span {
+  flex: 1;
+}
+/* o tamanho e os quadros por segundo do clipe são os da sequência: esses dois seletores do Typos não valem aqui */
+.pp .blk-encoder label:nth-of-type(2),
+.pp .blk-encoder label:nth-of-type(4) {
+  display: none;
+}
+.pp-dead {
+  padding: 14px;
+  color: #ff9d9d;
+  white-space: pre-wrap;
+  user-select: text;
+}
+/* a tela de Estilo do Typos tem três colunas; num painel estreito elas viram uma só */
+@media (max-width: 900px) {
+  .pp .studio {
+    display: block;
+  }
+  .pp .st-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: stretch;
+    padding: 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .pp .st-list-head {
+    flex: 1 0 100%;
+    margin: 0;
+  }
+  .pp .st-item {
+    flex: 1 1 130px;
+  }
+  .pp .st-list .btn.block {
+    width: auto;
+    flex: 1 1 130px;
+    margin: 0;
+  }
+  .pp .st-main {
+    padding: 12px 10px 16px;
+  }
+  .pp .st-main,
+  .pp .st-side {
+    overflow: visible;
+  }
+  .pp .st-side {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding: 12px 10px 24px;
+  }
+  .pp .st-head {
+    flex-wrap: wrap;
+  }
+  .pp .st-name {
+    flex: 1 1 100%;
+    font-size: 18px;
+  }
+  .pp .st-grid4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

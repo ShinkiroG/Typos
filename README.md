@@ -73,6 +73,16 @@ Minha pasta/
 ```
 Biblioteca, formatos e configurações ficam em `%APPDATA%/Typos/`.
 
+## Plugin do Premiere (`premiere/`)
+Um painel dentro do Premiere com o bloco de instrução e a tela de Estilo do Typos. Ele compila o próprio código do Typos, então o que melhora lá melhora aqui, mas instala à parte e guarda tudo em `%APPDATA%/Typos-Premiere/` (os estilos importados são cópias). Os blocos de cada projeto ficam em `<projeto> - Typos/`, ao lado do `.prproj`.
+
+```
+npm run premiere:build                                 # premiere/dist/Typos
+ZXPSIGNCMD=<ZXPSignCmd.exe> npm run premiere:pack      # o zip com o instalador (a ferramenta vem no pacote npm zxp-provider)
+PP_WORK=<pasta de teste, é apagada> xvfb-run -a <electron 17> --no-sandbox premiere/test/e2e.cjs   # o fluxo inteiro com um Premiere simulado (Linux)
+```
+É um painel CEP porque precisa do Node, do ffmpeg e do Claude Code, que o UXP não alcança. A Adobe avisou que o CEP vem desligado por padrão em dezembro de 2028 e sai em dezembro de 2029.
+
 ## Desenvolvimento
 ```
 npm install

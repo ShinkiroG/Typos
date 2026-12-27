@@ -22,5 +22,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run premiere:typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run premiere:build

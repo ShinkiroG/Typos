@@ -199,6 +199,36 @@ export async function heardIn(
   return { words: words.sort((a, z) => a.t - z.t), prompts: [...prompts.values()].sort((a, z) => a.t0 - z.t0), error }
 }
 
+/** o que é dito logo antes e logo depois do bloco (tempos a partir do começo dele: antes é negativo) */
+export interface HeardAround {
+  before: HeardWord[]
+  after: HeardWord[]
+}
+
+/**
+ * A fala do bloco e a dos segundos em volta dele (`context`), numa leitura só: quem faz o motion entende
+ * de onde a frase vem e pra onde vai, sem confundir com o que é dito dentro do bloco.
+ */
+export async function heardAround(
+  data: MontageData,
+  b: InstructionBlock,
+  lang: string,
+  context: { before: number; after: number },
+  opts: Parameters<typeof heardIn>[3] = {}
+): Promise<Awaited<ReturnType<typeof heardIn>> & { around: HeardAround }> {
+  const wide = { ...b, start: Math.max(0, b.start - context.before), end: b.end + context.after }
+  const off = b.start - wide.start
+  const d = blockDur(b)
+  const all = await heardIn(data, wide, lang, opts)
+  const words = all.words.map((w) => ({ ...w, t: w.t - off }))
+  return {
+    ...all,
+    words: words.filter((w) => w.t >= 0 && w.t < d),
+    prompts: all.prompts.map((p) => ({ ...p, t0: Math.max(0, p.t0 - off), t1: Math.min(d, p.t1 - off) })).filter((p) => p.t1 > p.t0),
+    around: { before: words.filter((w) => w.t < 0), after: words.filter((w) => w.t >= d) }
+  }
+}
+
 /** "[0.0s] frase… [3.2s] frase…": quebra nas pausas (ou a cada ~12 palavras) */
 export function phrases(words: HeardWord[]) {
   const out: string[] = []
@@ -778,6 +808,8 @@ export interface BlockPromptIn {
   heardError?: string
   /** prompts do autor presos a falas do trecho (na transcrição) */
   heardPrompts?: HeardPrompt[]
+  /** a fala de antes e de depois do bloco (só contexto) */
+  around?: HeardAround
   /** o áudio do trecho está só em faixas desarmadas pra escuta */
   deaf?: boolean
   hasAudio: boolean
@@ -875,6 +907,14 @@ export function blockPromptParts(o: BlockPromptIn): { fixed: string; block: stri
   else if (o.heard.length) L.push(phrases(o.heard))
   else if (o.deaf) L.push('(o autor desligou a escuta das faixas de áudio deste trecho: não use a fala; siga as instruções)')
   else L.push(o.heardError ? `(não deu pra transcrever: ${o.heardError})` : '(só silêncio ou música)')
+  if (o.around?.before.length || o.around?.after.length)
+    L.push(
+      '',
+      '## O que é falado antes e depois (só contexto)',
+      'Serve pra você entender o assunto, a que se referem as palavras do trecho e pra onde a ideia vai. NÃO anime estas falas nem ponha o texto delas na tela: elas tocam fora deste bloco.',
+      ...(o.around.before.length ? ['Antes do bloco (tempos negativos: segundos antes de ele começar):', phrases(o.around.before)] : []),
+      ...(o.around.after.length ? [`Depois do bloco (ele acaba em ${d.toFixed(1)}s):`, phrases(o.around.after)] : [])
+    )
   if (o.heardPrompts?.length)
     L.push(
       '',
@@ -1153,6 +1193,8 @@ export interface PreviewCtx {
   signal?: AbortSignal
   /** pedir ajuste: parte da prévia atual em vez de criar do zero */
   adjust?: { tweaks: BlockTweak[] }
+  /** segundos de fala antes e depois do bloco que vão junto como contexto (sem valor = só o trecho) */
+  context?: { before: number; after: number }
 }
 
 /** imagens dos ajustes: o nome com que vão pra pasta da prévia */
@@ -1241,6 +1283,13 @@ export async function generatePreview(c: PreviewCtx) {
   const b = c.block
   const hasAudio = audioIn(c.data, b).length > 0
   const deaf = hasAudio && !heardClips(c.data, b).length
+  // com contexto, vale ouvir mesmo que só a volta do bloco tenha fala
+  const near = c.context ? { ...b, start: Math.max(0, b.start - c.context.before), end: b.end + c.context.after } : b
+  const listen = heardClips(c.data, near).length > 0
+  const hear = (): Promise<{ words: HeardWord[]; prompts: HeardPrompt[]; error?: string; around?: HeardAround }> => {
+    const opts = { signal: c.signal, onWait: (l: string, p: number | null) => c.onStage(l, p, PREP) }
+    return c.context ? heardAround(c.data, b, c.lang, c.context, opts) : heardIn(c.data, b, c.lang, opts)
+  }
   const files = b.attachments.filter(isImage).map((a, i) => ({ a, name: attachName(a, i) }))
   // no After Effects a composição já nasce no tamanho do projeto (o render dele já é o clipe final)
   const ae = b.engine === 'ae'
@@ -1253,11 +1302,11 @@ export async function generatePreview(c: PreviewCtx) {
   // a fala (Whisper), o vídeo de baixo, as emendas, os assets do estilo e o Material bruto não dependem
   // um do outro: saem juntos, em vez de um esperar o outro
   const PREP: [number, number] = [0, 0.17]
-  c.onStage(hasAudio && !deaf ? 'Ouvindo o trecho e olhando o que está na timeline…' : 'Olhando o que está na timeline…', null, PREP)
+  c.onStage(listen ? 'Ouvindo o trecho e olhando o que está na timeline…' : 'Olhando o que está na timeline…', null, PREP)
   const [heard, under, edges, list, rawList] = await Promise.all([
-    hasAudio && !deaf
-      ? heardIn(c.data, b, c.lang, { signal: c.signal, onWait: (l, p) => c.onStage(l, p, PREP) })
-      : Promise.resolve<{ words: HeardWord[]; prompts: HeardPrompt[]; error?: string }>({ words: [], prompts: [] }),
+    listen
+      ? hear()
+      : Promise.resolve<Awaited<ReturnType<typeof hear>>>({ words: [], prompts: [] }),
     underFor(c.data, b, c.dir, shot, true),
     edgesFor(c.data, b, c.dir, shot),
     styleAssets(c.format),
@@ -1296,6 +1345,7 @@ export async function generatePreview(c: PreviewCtx) {
     heard: heard.words,
     heardError: heard.error,
     heardPrompts: heard.prompts,
+    around: heard.around,
     deaf,
     hasAudio,
     scriptHere: scriptIn(c.data, b, c.script),

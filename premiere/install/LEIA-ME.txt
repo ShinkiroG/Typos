@@ -1,0 +1,27 @@
+TYPOS NO PREMIERE
+
+Instalar
+1. Extraia este zip inteiro numa pasta qualquer.
+2. Feche o Premiere.
+3. Dê dois cliques em Instalar.cmd. Se o Windows avisar que não conhece o arquivo, clique em "Mais informações" e "Executar assim mesmo".
+4. Abra o Premiere e vá em Janela > Extensões > Typos.
+
+Para atualizar, repita com o zip novo. Para tirar, use Desinstalar.cmd (seus estilos e ajustes ficam guardados).
+
+Primeira abertura
+O painel copia do Typos deste PC os estilos treinados e as configurações (ffmpeg, Whisper, contas de IA). São cópias: o que você mudar no painel não muda o Typos. As chaves das contas de IA continuam só neste computador.
+
+Criar um motion
+1. Salve o projeto do Premiere.
+2. Crie o bloco de um destes jeitos:
+   - arraste "Arraste pra timeline" do painel e solte numa trilha de vídeo vazia; ou
+   - clique em Novo bloco: ele entra na agulha, com 5 segundos, ou no trecho marcado com I e O, numa trilha livre.
+3. Mova e apare o bloco na timeline, como um clipe.
+4. Escreva o que quer, ou deixe em Dinâmico pro Claude deduzir pela fala, e clique em Gerar prévia.
+5. Peça ajustes se quiser e clique em Aprovar. O motion entra no lugar do bloco.
+
+O que ele lê
+- Vídeo de baixo: Automático lê direto dos arquivos e, se o trecho tiver efeito, transição ou sequência aninhada, pede pro Premiere exportar. Fiel exporta sempre.
+- Fala: o trecho do bloco, mais alguns segundos antes e depois só como contexto (dá pra mudar em cada bloco).
+
+Os arquivos dos blocos ficam na pasta "<nome do projeto> - Typos", ao lado do projeto. Não apague essa pasta: os clipes aprovados estão nela.
