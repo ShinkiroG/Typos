@@ -71,28 +71,45 @@ interface Calls {
   render: (a: { file: string; preset: string; from: number; to: number; above: number | null; onlyAudio?: Record<number, boolean> }) => string
 }
 
-type Cep = { evalScript: (code: string, cb: (r: string) => void) => void; getSystemPath: (kind: string) => string; registerKeyEventsInterest?: (json: string) => void }
+type Cep = { evalScript: (code: string, cb: (r: string) => void) => void; getHostEnvironment?: () => string; registerKeyEventsInterest?: (json: string) => void }
 export const cep = () => (window as unknown as { __adobe_cep__?: Cep }).__adobe_cep__
 
-const evalHost = (code: string) =>
+const evalHost = (code: string, timeout = 0) =>
   new Promise<string>((ok, no) => {
     const c = cep()
     if (!c) return no(new Error('O painel precisa ser aberto dentro do Premiere.'))
+    if (timeout) setTimeout(() => no(new Error('O Premiere não respondeu ao painel. Se o painel Adobe Stock estiver aberto, feche ele e reinicie o Premiere: algumas versões travam os plugins por causa dele.')), timeout)
     c.evalScript(code, ok)
   })
 
+/**
+ * Leva o host.jsx pro Premiere. O código vai dentro do próprio pedido, sem depender do caminho da pasta do
+ * plugin, e um erro de leitura volta com a linha em vez de sumir.
+ */
+async function loadHost() {
+  const said = await evalHost(`(function(){try{eval(${JSON.stringify(HOST_CODE)});return 'ok'}catch(e){return String(e.message||e)+' (linha '+e.line+')'}})()`, 15000)
+  if (said !== 'ok') throw new Error(`O Premiere não carregou a parte do plugin que mexe na timeline: ${said}`)
+}
+
 // um pedido de cada vez: o Premiere roda um script por vez e a exportação de um trecho trava ele por alguns segundos
 let chain: Promise<unknown> = Promise.resolve()
+const MISSING = 'typos:falta'
 
 export function host<K extends keyof Calls>(name: K, args?: Parameters<Calls[K]>[0]): Promise<ReturnType<Calls[K]>> {
   const job = async () => {
-    const data = JSON.stringify(args ?? {}).replace(/[\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16))
-    const raw = await evalHost(`typosHost(${JSON.stringify(name)}, ${data})`)
+    const data = JSON.stringify(args ?? {}).replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+    // só a leitura de rotina tem limite: exportar um trecho pode levar minutos
+    const ask = () => evalHost(`(typeof $.global.typosHost === 'function') ? $.global.typosHost(${JSON.stringify(name)}, ${data}) : '${MISSING}'`, name === 'pulse' ? 15000 : 0)
+    let raw = await ask()
+    if (raw === MISSING) {
+      await loadHost()
+      raw = await ask()
+    }
     let r: { ok?: ReturnType<Calls[K]>; error?: string }
     try {
       r = JSON.parse(raw)
     } catch {
-      throw new Error(`O Premiere não respondeu direito (${raw.slice(0, 120) || 'vazio'}).`)
+      throw new Error(`O Premiere não respondeu direito (${name}: ${String(raw).slice(0, 200) || 'vazio'}).`)
     }
     if (r.error !== undefined) throw new Error(r.error)
     return r.ok as ReturnType<Calls[K]>
@@ -102,5 +119,11 @@ export function host<K extends keyof Calls>(name: K, args?: Parameters<Calls[K]>
   return p
 }
 
-/** recarrega o host.jsx (o do manifesto só é lido quando o Premiere abre) */
-export const loadHost = (file: string) => evalHost(`$.evalFile(${JSON.stringify(file)})`)
+/** a versão do Premiere sem passar pelo script dele (que pode ser justamente o que não responde) */
+export function premiereVersion() {
+  try {
+    return String(JSON.parse(cep()?.getHostEnvironment?.() ?? '{}').appVersion ?? '?')
+  } catch {
+    return '?'
+  }
+}

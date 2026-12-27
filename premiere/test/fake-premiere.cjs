@@ -208,7 +208,7 @@ window.addEventListener('beforeunload', () => {
 const context = vm.createContext({
   Time,
   ProjectItemType,
-  $: { evalFile: (f) => vm.runInContext(fs.readFileSync(f, 'utf8'), context) },
+  $: {},
   app: {
     version: '26.5.2',
     path: path.join(W, 'Premiere'),
@@ -238,9 +238,16 @@ const context = vm.createContext({
   }
 })
 
+context.$.global = context
+
+/** o teste liga: o script do Premiere falha ou não volta */
+let broken = ''
 window.__adobe_cep__ = {
-  getSystemPath: () => process.env.PP_DIST,
+  getHostEnvironment: () => JSON.stringify({ appVersion: '26.5.2' }),
   evalScript(code, cb) {
+    // o ExtendScript só recebe o que não depende da página de código do Windows
+    if (/[^\x00-\x7f]/.test(code)) log.push({ acento: code.slice(0, 80) })
+    if (broken) return void setTimeout(() => cb(broken), 5)
     let r
     try {
       r = String(vm.runInContext(code, context))
@@ -256,6 +263,13 @@ window.cep = { fs: { showOpenDialogEx: () => ({ data: window.__pick ?? [], err: 
 /** o que o teste olha */
 window.__fake = {
   log,
+  breakHost: (r) => (broken = r),
+  forgetHost: () => delete context.typosHost,
+  drop: (file, track, at) => {
+    const item = new Item(path.basename(file), ProjectItemType.CLIP, file, 0)
+    root.list.push(item)
+    V[track].overwriteClip(item, at)
+  },
   mark: (a, b) => (seq.io = [a, b]),
   state: () => ({
     io: seq.io,

@@ -163,9 +163,31 @@ app.whenReady().then(async () => {
     check('e tudo volta como estava', !s.v.some((t) => t.muted || t.clips.some((c) => c[5])) && Math.abs(s.io[0] - 13) < 1e-6 && Math.abs(s.io[1] - 16) < 1e-6, s)
     check('nenhum clipe do autor foi apagado', !(await js('return window.__fake.log')).some((x) => x.apagou), await js('return window.__fake.log'))
 
+    // arrastar um bloco do painel até a V3, em 20 s
+    await until('o bloco de arrastar', `document.querySelector('.pp-drag')`)
+    const file = await js(`const d=new DataTransfer();const e=document.querySelector('.pp-drag');e.dispatchEvent(new DragEvent('dragstart',{dataTransfer:d,bubbles:true,cancelable:true}));const f=d.getData('com.adobe.cep.dnd.file.0');window.__fake.drop(f,2,20);e.dispatchEvent(new DragEvent('dragend',{dataTransfer:d,bubbles:true}));return f`)
+    check('o arquivo do bloco já existe quando o arrasto começa', !!file && fs.existsSync(file), file)
+    await until('o bloco arrastado', `document.querySelectorAll('.pp-item').length===3`)
+    s = await state()
+    check('o bloco arrastado vira um bloco de instrução, com nome e aberto no painel', s.v[2].clips.some((c) => c[1] === 20 && c[0] === 'Typos · Bloco 0:20') && (await js(`return document.querySelector('.pp-head b').textContent`)) === 'Bloco 0:20', s.v[2])
+    await sleep(800)
+    check('e já tem outro pronto pra arrastar', (await js(`const d=new DataTransfer();document.querySelector('.pp-drag').dispatchEvent(new DragEvent('dragstart',{dataTransfer:d,bubbles:true,cancelable:true}));return d.getData('com.adobe.cep.dnd.file.0')`)) !== file)
+
+    // o Premiere esquece o script, ou responde com erro: o painel se recupera e diz o que houve
+    await js('window.__fake.forgetHost()')
+    await sleep(1500)
+    check('recarrega o script sozinho', !(await js(`return document.querySelector('.pp-note.bad')?.innerText`)))
+    await js(`window.__fake.breakHost('EvalScript error.')`)
+    await until('o erro', `document.querySelector('.pp-note.bad')?.innerText.includes('EvalScript error')`, 12000)
+    check('mostra a versão do Premiere junto do erro', await js(`return document.querySelector('.pp-note.bad').innerText.includes('26.5.2')`))
+    await shot('4b-erro')
+    await js(`window.__fake.breakHost('')`)
+    await until('voltar ao normal', `!document.querySelector('.pp-note.bad')`, 8000)
+    check('nada com acento cru vai pro Premiere', !(await js('return window.__fake.log')).some((x) => x.acento), await js('return window.__fake.log'))
+
     // reabrir o painel: os blocos voltam
     await win.reload()
-    await until('reabrir', `document.querySelectorAll('.pp-item').length===2`, 20000)
+    await until('reabrir', `document.querySelectorAll('.pp-item').length===3`, 20000)
     check('ao reabrir, os blocos e as prévias continuam', await js(`return document.querySelector('.pp-list').innerText.includes('aprovado')&&document.querySelector('.pp-list').innerText.includes('prévia pronta')`))
 
     // a tela de Estilo do Typos

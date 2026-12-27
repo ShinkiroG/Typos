@@ -4,7 +4,7 @@
  * as decisões ficam no painel.
  */
 /* global app, qe, Time, ProjectItemType, $ */
-var typosHost = (function () {
+$.global.typosHost = (function () {
   var TICKS = 254016000000
   /* o bloco se reconhece pelo caminho do arquivo dele, então sobrevive a mover, cortar e salvar o projeto */
   var PLACE = /[\\\/]blocos[\\\/](b\w+)\.png$/i
@@ -39,8 +39,18 @@ var typosHost = (function () {
     return '{' + parts.join(',') + '}'
   }
 
+  /** a sequência ativa; com o foco num painel solto ela pode vir vazia: se o projeto só tem uma, é ela */
+  function current() {
+    var p = app.project
+    if (!p) return null
+    if (p.activeSequence) return p.activeSequence
+    try {
+      if (p.sequences.numSequences === 1) return p.sequences[0]
+    } catch (e) {}
+    return null
+  }
   function sequence() {
-    var s = app.project ? app.project.activeSequence : null
+    var s = current()
     if (!s) throw new Error('Abra uma sequência no Premiere.')
     return s
   }
@@ -112,26 +122,36 @@ var typosHost = (function () {
   // ---------- leitura ----------
   function pulse() {
     var p = app.project
-    var s = p ? p.activeSequence : null
+    var s = current()
     var out = { version: String(app.version), app: String(app.path || ''), project: p ? String(p.path || '') : '', seq: null }
     if (!s) return out
-    var io = inOut(s)
+    // agulha, marcação e seleção são extras: se uma falhar, o painel continua funcionando
+    var io = { a: -1, b: -1 }
+    try {
+      io = inOut(s)
+    } catch (e) {}
+    var at = 0
+    try {
+      at = s.getPlayerPosition().seconds
+    } catch (e2) {}
     out.seq = {
       id: String(s.sequenceID),
       name: String(s.name),
       w: Number(s.frameSizeHorizontal),
       h: Number(s.frameSizeVertical),
       fps: fps(s),
-      t: s.getPlayerPosition().seconds,
+      t: at,
       from: io.a,
       to: io.b
     }
     out.sel = []
-    var sel = s.getSelection()
-    for (var i = 0; sel && i < sel.length && i < 50; i++) {
-      var id = blockId(pathOf(sel[i].projectItem))
-      if (id) out.sel.push(info(sel[i], Number(sel[i].parentTrackIndex)))
-    }
+    try {
+      var sel = s.getSelection()
+      for (var i = 0; sel && i < sel.length && i < 50; i++) {
+        var id = blockId(pathOf(sel[i].projectItem))
+        if (id) out.sel.push(info(sel[i], Number(sel[i].parentTrackIndex)))
+      }
+    } catch (e3) {}
     return out
   }
 
@@ -335,7 +355,9 @@ var typosHost = (function () {
       h.clip.start = time(o.start)
       h.clip.end = time(o.end)
     }
-    return info(h.clip, h.track)
+    var now = info(h.clip, h.track)
+    if (Math.abs(now.start - o.start) > 0.05 || Math.abs(now.end - o.end) > 0.05) throw new Error('O Premiere não aceitou esse tempo pelo painel. Arraste ou apare o bloco direto na timeline.')
+    return now
   }
 
   function rename(o) {

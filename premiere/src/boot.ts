@@ -1,9 +1,7 @@
 import './shim/prelude'
-import { join } from 'path'
 import { mkdirSync } from 'fs'
 import { serveFiles } from './shim/files'
 import { plugDir } from './shim/paths'
-import { cep, loadHost } from './host'
 
 /**
  * Abertura do painel. A ordem importa: o servidor de arquivos, o "processo principal" do Typos, o
@@ -17,9 +15,6 @@ async function start() {
   setThumbSource((p: string) => g.__typosFiles + encodeURIComponent(p))
   await import('@typos/main/index')
   await import('@typos/preload/index')
-
-  const root = cep()?.getSystemPath('extension')
-  if (root) await loadHost(join(root, 'host', 'host.jsx').replace(/\\/g, '/')).catch(() => null)
 
   const { config, setConfig } = await import('./config')
   const { setBrowserPath } = await import('./shim/browser')

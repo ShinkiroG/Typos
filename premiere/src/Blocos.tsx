@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Crosshair, Film, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Crosshair, Film, GripVertical, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import { formatTime, type Attachment, type Format, type InstructionBlock } from '@typos/renderer/src/lib'
 import { BlockForm, BlockPreviewBox, type BlockBusy } from '@typos/renderer/src/montage/BlockPanel'
 import { blockDur, blockLabel } from '@typos/renderer/src/montage/blocks'
@@ -33,7 +33,7 @@ function timed(p: PBlock, on: OnTimeline): PBlock {
 
 const snap = (t: number, fps: number) => Math.round(t * fps) / fps
 
-export function Blocos({ pulse, formats, onFormats, onNote }: { pulse: Pulse; formats: Format[]; onFormats: (f: (cur: Format[]) => Format[]) => void; onNote: (text: string, bad?: boolean) => void }) {
+export function Blocos({ pulse, formats, onFormats, onNote, trouble }: { pulse: Pulse; formats: Format[]; onFormats: (f: (cur: Format[]) => Format[]) => void; onNote: (text: string, bad?: boolean) => void; trouble: boolean }) {
   const seq = pulse.seq
   const [rows, setRows] = useState<Row[]>([])
   const rowsRef = useRef(rows)
@@ -77,7 +77,15 @@ export function Blocos({ pulse, formats, onFormats, onNote }: { pulse: Pulse; fo
         if (!stores.has(at)) stores.set(at, await loadStore(at))
         const saved = stores.get(at)!.blocks[on.id]
         const fresh = freshBlock(at, on.start, on.end, config())
-        p = saved ? { ...fresh, ...saved, dir: at } : { ...fresh, block: { ...fresh.block, id: on.id, name: on.name.replace(/^Typos · /, '') } }
+        // arrastado do painel, o clipe chega com o nome do arquivo
+        const dropped = !saved?.block || /\.png$/i.test(on.name)
+        p = saved ? { ...fresh, ...saved, dir: at } : { ...fresh, block: { ...fresh.block, id: on.id, name: on.name.replace(/^Typos · |^b\w+\.png$/g, '') } }
+        if (dropped && on.kind === 'place') {
+          p = timed(p, on)
+          await saveBlock(p)
+          await host('rename', { id: on.id, name: clipName(p.block) })
+          setSel(on.id)
+        }
       }
       out.set(on.id, { on, p })
     }
@@ -156,6 +164,43 @@ export function Blocos({ pulse, formats, onFormats, onNote }: { pulse: Pulse; fo
   const patchExtra = (id: string, p: Partial<PBlock>) => {
     setRow(id, (x) => ({ ...x, ...p }))
     save(id)
+  }
+
+  // ---------- arrastar um bloco do painel pra timeline ----------
+  // o arquivo do bloco precisa existir antes de o arrasto começar: fica sempre um pronto
+  const spare = useRef<{ key: string; id: string; png: string } | null>(null)
+  const [ready, setReady] = useState(false)
+  const size = seq ? `${seq.w}x${seq.h}` : ''
+  const prepare = useCallback(async () => {
+    setReady(false)
+    if (!dir || !size) return
+    const key = `${dir}|${size}`
+    const [w, h] = size.split('x').map(Number)
+    const id = freshBlock(dir, 0, 5, config()).block.id
+    const png = await placeholder(dir, id, { w, h })
+    spare.current = { key, id, png }
+    setReady(true)
+  }, [dir, size])
+  useEffect(() => {
+    prepare().catch(() => null)
+  }, [prepare])
+  // cada arquivo é um bloco só: usado o pronto, vem outro (mesmo que o Premiere demore a mostrar o clipe)
+  useEffect(() => {
+    if (rows.some((r) => r.p.block.id === spare.current?.id)) prepare().catch(() => null)
+  }, [rows, prepare])
+  const drag = (e: React.DragEvent) => {
+    if (!spare.current) return e.preventDefault()
+    e.dataTransfer.effectAllowed = 'copy'
+    e.dataTransfer.setData('com.adobe.cep.dnd.file.0', spare.current.png)
+  }
+  const dropped = async () => {
+    const id = spare.current?.id
+    // o Premiere importa o arquivo depois de soltar
+    for (let i = 0; i < 8 && id; i++) {
+      await new Promise((r) => setTimeout(r, 500))
+      await refresh().catch(() => null)
+      if (rowsRef.current.some((r) => r.p.block.id === id)) return
+    }
   }
 
   const add = async () => {
@@ -261,7 +306,7 @@ export function Blocos({ pulse, formats, onFormats, onNote }: { pulse: Pulse; fo
   // trocar de sequência ou de projeto no meio não pode misturar os blocos: o que estava na fila sai
   useEffect(() => setQueue([]), [seqId])
 
-  if (!seq) return <Empty text="Abra uma sequência no Premiere. Os blocos de instrução são criados nela." />
+  if (!seq) return trouble ? null : <Empty text={pulse.version ? 'Abra uma sequência no Premiere. Os blocos de instrução são criados nela.' : 'Falando com o Premiere…'} />
   const row = rows.find((r) => r.p.block.id === sel)
   const video = formats.find((f) => f.id === styleId)
   const b = row?.p.block
@@ -272,6 +317,11 @@ export function Blocos({ pulse, formats, onFormats, onNote }: { pulse: Pulse; fo
         <button className="btn primary" disabled={adding || !!abort.current} onClick={add} title="Cria um bloco no trecho entre a entrada e a saída da sequência (I e O). Sem marcação, 5 segundos a partir da agulha.">
           <Plus size={14} /> Novo bloco
         </button>
+        {ready && (
+          <div className="pp-drag" draggable onDragStart={drag} onDragEnd={() => void dropped()} title="Arraste até uma trilha de vídeo e solte onde quiser o bloco. Ele entra como um clipe, por cima do que estiver naquela trilha.">
+            <GripVertical size={13} /> Arraste pra timeline
+          </div>
+        )}
         <label className="pp-style" title="O estilo que os blocos desta sequência usam. Cada bloco pode escolher outro.">
           Estilo
           <select value={styleId} onChange={(e) => pickStyle(e.target.value)}>
@@ -311,7 +361,7 @@ export function Blocos({ pulse, formats, onFormats, onNote }: { pulse: Pulse; fo
           })}
         </div>
       )}
-      {!rows.length && <Empty text="Nenhum bloco nesta sequência ainda. Marque a entrada e a saída do trecho (I e O) e clique em Novo bloco. Depois é só arrastar e aparar ele na timeline, como um clipe." />}
+      {!rows.length && <Empty text="Nenhum bloco nesta sequência ainda. Arraste um bloco daqui até a timeline, ou clique em Novo bloco: ele entra na agulha, com 5 segundos, ou no trecho marcado com I e O. Depois é só mover e aparar, como um clipe." />}
       {row && b && (
         <div className="pp-block" key={b.id}>
           <div className="pp-head">

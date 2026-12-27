@@ -5,7 +5,7 @@ import { StyleStudio } from '@typos/renderer/src/style/StyleStudio'
 import { AskDialog } from '@typos/renderer/src/components/AskDialog'
 import { Blocos } from './Blocos'
 import { Ajustes } from './Ajustes'
-import { host, type Pulse } from './host'
+import { host, premiereVersion, type Pulse } from './host'
 
 type Tab = 'blocos' | 'estilo' | 'ajustes'
 const NOTHING: Pulse = { version: '', app: '', project: '', seq: null }
@@ -34,6 +34,7 @@ function Lightbox() {
 export function App({ welcome }: { welcome: string }) {
   const [tab, setTab] = useState<Tab>('blocos')
   const [pulse, setPulse] = useState<Pulse>(NOTHING)
+  const [trouble, setTrouble] = useState('')
   const [formats, setFormats] = useState<Format[] | null>(null)
   const formatsRef = useRef<Format[]>([])
   const [styleId, setStyleId] = useState('')
@@ -60,16 +61,28 @@ export function App({ welcome }: { welcome: string }) {
     let off = false
     let timer: ReturnType<typeof setTimeout>
     let last = ''
+    let bad = 0
     const tick = async () => {
       if (document.visibilityState === 'visible') {
-        const p = await host('pulse').catch(() => null)
+        const p = await host('pulse').then(
+          (x) => {
+            bad = 0
+            if (!off) setTrouble('')
+            return x
+          },
+          (e: Error) => {
+            // uma falha solta acontece (o Premiere ocupado); duas seguidas o autor precisa ver
+            if (++bad > 1 && !off) setTrouble(e.message)
+            return null
+          }
+        )
         const key = JSON.stringify(p)
         if (!off && p && key !== last) {
           last = key
           setPulse(p)
         }
       }
-      if (!off) timer = setTimeout(tick, 700)
+      if (!off) timer = setTimeout(tick, bad ? 2500 : 700)
     }
     void tick()
     return () => {
@@ -113,7 +126,18 @@ export function App({ welcome }: { welcome: string }) {
       )}
       {/* as três ficam montadas: um motion ou um treino em andamento não para ao trocar de aba */}
       <div className="pp-page" hidden={tab !== 'blocos'}>
-        <Blocos pulse={pulse} formats={formats} onFormats={changeFormats} onNote={say} />
+        {trouble && (
+          <div className="pp-note bad">
+            <span>
+              {trouble}
+              <br />
+              <small>
+                Premiere {premiereVersion()} · plugin {PLUGIN_VERSION}. Feche e abra o Premiere. Se continuar, mande um print desta mensagem.
+              </small>
+            </span>
+          </div>
+        )}
+        <Blocos pulse={pulse} formats={formats} onFormats={changeFormats} onNote={say} trouble={!!trouble} />
       </div>
       <div className="pp-page pp-studio" hidden={tab !== 'estilo'}>
         <StyleStudio active={tab === 'estilo'} formats={formats} activeId={formats.some((f) => f.id === styleId) ? styleId : (formats[0]?.id ?? '')} onChange={changeFormats} onSelect={setStyleId} />

@@ -55,6 +55,16 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.pp-drag {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border: 1px dashed rgba(111, 125, 255, 0.7);
+  border-radius: 8px;
+  cursor: grab;
+  user-select: none;
+}
 .pp-style {
   display: flex;
   align-items: center;

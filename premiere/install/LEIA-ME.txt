@@ -13,8 +13,10 @@ O painel copia do Typos deste PC os estilos treinados e as configurações (ffmp
 
 Criar um motion
 1. Salve o projeto do Premiere.
-2. Marque a entrada e a saída do trecho na sequência (I e O).
-3. No painel, clique em Novo bloco. Ele entra como um clipe numa trilha livre, e dá pra arrastar e aparar.
+2. Crie o bloco de um destes jeitos:
+   - arraste "Arraste pra timeline" do painel e solte numa trilha de vídeo vazia; ou
+   - clique em Novo bloco: ele entra na agulha, com 5 segundos, ou no trecho marcado com I e O, numa trilha livre.
+3. Mova e apare o bloco na timeline, como um clipe.
 4. Escreva o que quer, ou deixe em Dinâmico pro Claude deduzir pela fala, e clique em Gerar prévia.
 5. Peça ajustes se quiser e clique em Aprovar. O motion entra no lugar do bloco.
 

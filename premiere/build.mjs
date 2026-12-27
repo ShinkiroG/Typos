@@ -14,7 +14,8 @@ const here = dirname(fileURLToPath(import.meta.url))
 /** o código do Typos que o plugin reaproveita: se o plugin mudar de repositório, muda só esta linha */
 const TYPOS = resolve(here, '../src')
 const out = join(here, 'dist', 'Typos')
-const { version } = JSON.parse(await fs.readFile(join(here, '../package.json'), 'utf8'))
+/** a versão do plugin, separada da do Typos: sobe a cada pacote entregue */
+const version = '1.0.1'
 
 /** troca um pedaço do código e falha se ele não estiver mais lá (o Typos mudou e o plugin precisa acompanhar) */
 const swap = (text, file, from, to) => {
@@ -54,6 +55,9 @@ const typos = {
   }
 }
 
+// o ExtendScript lê acento cru conforme o Windows de cada um: vai tudo escapado
+const hostCode = (await fs.readFile(join(here, 'host/host.jsx'), 'utf8')).replace(/[^\x00-\x7f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+
 await fs.rm(join(here, 'dist'), { recursive: true, force: true })
 await fs.mkdir(out, { recursive: true })
 await build({
@@ -65,7 +69,7 @@ await build({
   // CEP 11 (Premiere 2023 e 2024): Chromium 88 e Node 15; CEP 12 (2025 em diante): Chromium 99 e Node 17
   target: ['chrome88'],
   external: [...builtinModules, ...builtinModules.map((m) => 'node:' + m)],
-  define: { 'process.env.NODE_ENV': '"production"', PLUGIN_VERSION: JSON.stringify(version) },
+  define: { 'process.env.NODE_ENV': '"production"', PLUGIN_VERSION: JSON.stringify(version), HOST_CODE: JSON.stringify(hostCode) },
   loader: { '.png': 'dataurl', '.svg': 'dataurl', '.woff2': 'dataurl' },
   jsx: 'automatic',
   minify: true,
@@ -77,10 +81,7 @@ await build({
 
 const css = join(out, 'panel.css')
 await fs.writeFile(css, lowerColorMix(await fs.readFile(css, 'utf8')))
-for (const f of ['index.html', 'host/host.jsx']) {
-  await fs.mkdir(dirname(join(out, f)), { recursive: true })
-  await fs.copyFile(join(here, f), join(out, f))
-}
+await fs.copyFile(join(here, 'index.html'), join(out, 'index.html'))
 await fs.mkdir(join(out, 'CSXS'), { recursive: true })
 await fs.writeFile(join(out, 'CSXS/manifest.xml'), (await fs.readFile(join(here, 'CSXS/manifest.xml'), 'utf8')).replaceAll('{{version}}', version))
 
