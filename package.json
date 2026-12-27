@@ -12,7 +12,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "dist": "electron-vite build && electron-builder --win --publish never",
     "release": "node scripts/release.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "premiere:build": "node premiere/build.mjs",
+    "premiere:pack": "node premiere/build.mjs --pack",
+    "premiere:typecheck": "tsc --noEmit -p premiere/tsconfig.json"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.132.1",
